@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     rate_limit_write_per_min: int = 30
     rate_limit_auth_per_min: int = 20
 
+    # Optional comma-separated allowed CORS origins (defaults to public_base_url)
+    cors_allow_origins: str = ""
+
     # Monetization (Stripe)
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""

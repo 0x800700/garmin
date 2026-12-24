@@ -4,13 +4,27 @@ services:
       context: .
       dockerfile: Dockerfile
     ports:
-      - "8000:8000"
+      - "${BIND_ADDR:-0.0.0.0}:${HOST_PORT:-8000}:8000"
     environment:
-      - DATABASE_URL=sqlite:///./data/watchcards.db
+      - DATABASE_URL=${DATABASE_URL:-sqlite:///./data/watchcards.db}
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost:8000}
       - FORCE_HTTPS=${FORCE_HTTPS:-false}
-      - ALLOW_DEMO_UNLOCK=true
-      - PROMO_CODES=GARMINVIP
+      - UID_LENGTH=${UID_LENGTH:-7}
+      - ACTION_TTL_MINUTES=${ACTION_TTL_MINUTES:-15}
+      - ACTION_MAX_ATTEMPTS=${ACTION_MAX_ATTEMPTS:-5}
+      - CLEAR_BITS_AFTER_WATCH_ACK=${CLEAR_BITS_AFTER_WATCH_ACK:-false}
+      - RATE_LIMIT_READ_PER_MIN=${RATE_LIMIT_READ_PER_MIN:-120}
+      - RATE_LIMIT_WRITE_PER_MIN=${RATE_LIMIT_WRITE_PER_MIN:-30}
+      - RATE_LIMIT_AUTH_PER_MIN=${RATE_LIMIT_AUTH_PER_MIN:-20}
+      - CORS_ALLOW_ORIGINS=${CORS_ALLOW_ORIGINS:-}
+      - FORWARDED_ALLOW_IPS=${FORWARDED_ALLOW_IPS:-127.0.0.1}
+      - FREE_CARD_LIMIT=${FREE_CARD_LIMIT:-2}
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY:-}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET:-}
+      - STRIPE_PRICE_ID=${STRIPE_PRICE_ID:-}
+      - PRO_PRICE_LABEL=${PRO_PRICE_LABEL:-€4.99 one-time}
+      - PROMO_CODES=${PROMO_CODES:-}
+      - ALLOW_DEMO_UNLOCK=${ALLOW_DEMO_UNLOCK:-false}
     volumes:
       - watchcards_data:/app/data
     restart: unless-stopped

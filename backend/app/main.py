@@ -43,9 +43,17 @@ rate_limiter = InMemoryRateLimiter()
 
 
 def _client_ip(request: Request) -> str:
+    cf_ip = request.headers.get("cf-connecting-ip", "").strip()
+    if cf_ip:
+        return cf_ip
+    real_ip = request.headers.get("x-real-ip", "").strip()
+    if real_ip:
+        return real_ip
     fwd = request.headers.get("x-forwarded-for", "")
     if fwd:
-        return fwd.split(",")[0].strip()
+        parts = [p.strip() for p in fwd.split(",") if p.strip()]
+        if parts:
+            return parts[-1]
     return request.client.host if request.client else "unknown"
 
 
@@ -315,10 +323,14 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
 
+_cors_origins = [o.strip().rstrip("/") for o in settings.cors_allow_origins.split(",") if o.strip()]
+if not _cors_origins and settings.public_base_url:
+    _cors_origins = [settings.public_base_url.rstrip("/")]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
+    allow_origins=_cors_origins,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -934,7 +946,7 @@ if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
-@app.get("/w/{uid}")
+@app.api_route("/w/{uid}", methods=["GET", "HEAD"])
 def serve_session_page(uid: str, db: Session = Depends(get_db)):
     index_file = STATIC_DIR / "index.html"
     if not is_valid_uid(uid, length=settings.uid_length):
@@ -953,7 +965,7 @@ def serve_session_page(uid: str, db: Session = Depends(get_db)):
     return FileResponse(index_file)
 
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 def serve_index():
     index_file = STATIC_DIR / "index.html"
     if not index_file.exists():
