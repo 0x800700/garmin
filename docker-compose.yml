@@ -1,0 +1,34 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=sqlite:///./data/watchcards.db
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost:8000}
+      - FORCE_HTTPS=${FORCE_HTTPS:-false}
+      - ALLOW_DEMO_UNLOCK=true
+      - PROMO_CODES=GARMINVIP
+    volumes:
+      - watchcards_data:/app/data
+    restart: unless-stopped
+
+  garmin-builder:
+    build:
+      context: .
+      dockerfile: docker/garmin-builder/Dockerfile
+    profiles: ["garmin"]
+    environment:
+      - GARMIN_DEVICE=${GARMIN_DEVICE:-venu2}
+      - BUILD_MODE=${BUILD_MODE:-prg}
+      - GARMIN_USERNAME=${GARMIN_USERNAME:-}
+      - GARMIN_PASSWORD=${GARMIN_PASSWORD:-}
+    volumes:
+      - .:/workspace
+      - garmin_sdk_cache:/root/.Garmin/ConnectIQ
+
+volumes:
+  watchcards_data:
+  garmin_sdk_cache:

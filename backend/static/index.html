@@ -1,0 +1,1324 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="no-referrer" />
+  <title>WatchCards — Карты лояльности для Garmin</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --surface: #131b31;
+      --surface-2: #1a2442;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --radius: 16px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #172554 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 20px 14px 56px;
+    }
+    .container {
+      max-width: 540px;
+      margin: 0 auto;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+      gap: 10px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .logo {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #38bdf8, #6366f1);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 18px;
+      color: #081022;
+      flex-shrink: 0;
+    }
+    h1 { font-size: 19px; margin: 0; }
+    .subtitle { font-size: 12px; color: var(--muted); }
+    .pill {
+      font-size: 12px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .pill.pro {
+      background: linear-gradient(135deg, rgba(250, 204, 21, 0.2), rgba(245, 158, 11, 0.18));
+      border-color: rgba(250, 204, 21, 0.45);
+      color: #fde047;
+    }
+    .pill.warn {
+      background: rgba(245, 158, 11, 0.16);
+      border-color: rgba(245, 158, 11, 0.4);
+      color: #fcd34d;
+    }
+    .card {
+      background: rgba(19, 27, 49, 0.92);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      margin-bottom: 14px;
+      backdrop-filter: blur(12px);
+    }
+    h2 { font-size: 16px; margin: 0 0 10px; }
+    p { margin: 0 0 12px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    input, select {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #0d1428;
+      color: var(--text);
+      font-size: 15px;
+      outline: none;
+      margin-bottom: 12px;
+    }
+    input:focus, select:focus { border-color: var(--accent); }
+    .code-input {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: 3px;
+      text-align: center;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+    }
+    .btn {
+      width: 100%;
+      padding: 13px 16px;
+      border-radius: 12px;
+      border: none;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.08s ease, opacity 0.15s ease;
+    }
+    .btn:active { transform: scale(0.99); }
+    .btn-primary { background: linear-gradient(135deg, #38bdf8, #3b82f6); color: #051126; }
+    .btn-secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-pro { background: linear-gradient(135deg, #facc15, #f59e0b); color: #1f1300; }
+    .btn-sm { padding: 8px 12px; font-size: 13px; width: auto; }
+    .btn-danger { background: rgba(239, 68, 68, 0.15); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); }
+    .btn-ok { background: rgba(34, 197, 94, 0.2); color: #bbf7d0; border: 1px solid rgba(34, 197, 94, 0.45); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .row > * { flex: 1; }
+    .presets {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .preset-btn {
+      padding: 10px 8px;
+      border-radius: 12px;
+      background: #0d1428;
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .preset-btn.active {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.14);
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .preview-box {
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      margin: 10px 0 14px;
+      min-height: 150px;
+    }
+    .preview-meta {
+      margin-top: 8px;
+      color: #334155;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      word-break: break-all;
+      text-align: center;
+    }
+    .notice {
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      color: #bae6fd;
+      font-size: 12px;
+      line-height: 1.45;
+      margin-bottom: 12px;
+    }
+    .card-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px;
+      border-radius: 14px;
+      background: #0d1428;
+      border: 1px solid var(--border);
+      margin-bottom: 10px;
+    }
+    .card-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .card-badge {
+      width: 10px;
+      height: 36px;
+      border-radius: 6px;
+      flex-shrink: 0;
+    }
+    .card-title { font-weight: 700; font-size: 15px; }
+    .card-sub {
+      font-size: 12px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 220px;
+    }
+    .session-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: #0d1428;
+      border: 1px solid var(--border);
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 13px;
+      margin-bottom: 10px;
+      word-break: break-all;
+    }
+    .action-item {
+      padding: 12px;
+      border-radius: 14px;
+      background: rgba(245, 158, 11, 0.08);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      margin-bottom: 10px;
+    }
+    .action-item input {
+      margin: 0;
+      padding: 8px 10px;
+      font-size: 15px;
+      letter-spacing: 3px;
+      text-align: center;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+    }
+    .alert {
+      padding: 10px 12px;
+      border-radius: 12px;
+      font-size: 13px;
+      margin-bottom: 12px;
+      display: none;
+    }
+    .alert.show { display: block; }
+    .alert.err { background: rgba(239, 68, 68, 0.16); border: 1px solid rgba(239, 68, 68, 0.35); color: #fecaca; }
+    .alert.ok { background: rgba(34, 197, 94, 0.16); border: 1px solid rgba(34, 197, 94, 0.35); color: #bbf7d0; }
+    #cameraBox {
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 12px;
+      display: none;
+      background: #000;
+    }
+    .hidden { display: none !important; }
+    /* Venu 2 Interactive Simulator */
+    .venu-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .venu-bezel {
+      position: relative;
+      width: 300px;
+      height: 300px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 30% 25%, #334155, #0f172a 70%);
+      padding: 14px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55), inset 0 0 0 2px rgba(255, 255, 255, 0.08);
+    }
+    .venu-screen {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: #000000;
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      cursor: pointer;
+    }
+    .venu-screen.white-bg {
+      background: #ffffff;
+      color: #000000;
+    }
+    .venu-btn {
+      position: absolute;
+      right: -10px;
+      width: 12px;
+      height: 36px;
+      border-radius: 4px;
+      background: #475569;
+      border: 1px solid #94a3b8;
+      cursor: pointer;
+    }
+    .venu-btn-top { top: 72px; transform: rotate(-18deg); }
+    .venu-btn-bot { bottom: 72px; transform: rotate(18deg); }
+    .venu-list {
+      width: 78%;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      align-items: stretch;
+    }
+    .venu-row {
+      padding: 9px 12px;
+      border-radius: 14px;
+      background: #151b28;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border: 1px solid rgba(255,255,255,0.08);
+      cursor: pointer;
+    }
+    .venu-row.choose {
+      background: #0d2b4e;
+      border-color: #38bdf8;
+      justify-content: center;
+      color: #e0f2fe;
+    }
+    .venu-glance {
+      width: 82%;
+      padding: 14px 16px;
+      border-radius: 18px;
+      background: #0f172a;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      text-align: left;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="logo">WC</div>
+        <div>
+          <h1>WatchCards</h1>
+          <div class="subtitle">Защищённые карты лояльности для Garmin</div>
+        </div>
+      </div>
+      <div id="headerStatus" class="row" style="flex:0; gap:6px; align-items:center;">
+        <button id="toggleSimBtn" class="pill">⌚ Venu 2</button>
+        <button id="planBadge" class="pill hidden"></button>
+        <button id="unpairBtn" class="pill hidden">Выйти</button>
+      </div>
+    </header>
+
+    <div id="alertBox" class="alert"></div>
+
+    <!-- GARMIN VENU 2 LIVE SIMULATOR -->
+    <section id="venuSimSection" class="card hidden">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 style="margin:0;">⌚ Симулятор Garmin Venu 2</h2>
+        <div style="display:flex; gap:6px;">
+          <button id="simModeGlanceBtn" class="pill">Тайл</button>
+          <button id="simModeListBtn" class="pill">Список</button>
+          <button id="simResetBtn" class="pill" style="color:#fca5a5;">Сброс</button>
+        </div>
+      </div>
+      <div class="venu-wrap">
+        <div class="venu-bezel">
+          <div id="venuBtnTop" class="venu-btn venu-btn-top" title="SELECT"></div>
+          <div id="venuBtnBot" class="venu-btn venu-btn-bot" title="BACK"></div>
+          <div id="venuScreen" class="venu-screen"></div>
+        </div>
+        <div id="simActionsRow" class="row" style="width:100%; justify-content:center;">
+          <button id="simScanQrPhoneBtn" class="btn btn-primary btn-sm hidden">📱 Имитировать скан QR (/w/uid)</button>
+          <button id="simBackBtn" class="btn btn-secondary btn-sm">◀ Back на часах</button>
+        </div>
+        <div id="simHint" class="subtitle" style="text-align:center;"></div>
+      </div>
+    </section>
+
+    <!-- PAIR SECTION -->
+    <section id="pairSection" class="card">
+      <h2>1. Привяжите часы Garmin</h2>
+      <p>Откройте <b>WatchCards</b> на часах, нажмите <b>+ Choose Loyalty</b> и отсканируйте QR-код на экране часов (ссылка вида <code>/w/Ab3kX9q</code>) — или введите 7-символьный UID с учётом регистра.</p>
+      <label for="pairCodeInput">UID сессии (7 символов, регистрозависимый) или ссылка /w/...</label>
+      <input id="pairCodeInput" class="code-input" maxlength="128" placeholder="Ab3kX9q" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      <button id="claimBtn" class="btn btn-primary">Открыть сессию часов</button>
+      <div style="margin-top:12px; text-align:center;">
+        <button id="demoWatchBtn" class="btn btn-secondary btn-sm">⌚ Открыть симулятор Garmin Venu 2 (без часов)</button>
+      </div>
+    </section>
+
+    <!-- MAIN DASHBOARD -->
+    <div id="appSection" class="hidden">
+      <!-- PENDING CONFIRMATIONS -->
+      <section id="pendingSection" class="card hidden">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <h2 style="margin:0; color:#fcd34d;">Ожидают подтверждения</h2>
+          <span class="pill warn" id="pendingCount">0</span>
+        </div>
+        <p style="font-size:12px;">Критичные изменения применяются только после подтверждения на часах или ввода одноразового 6-значного кода с экрана часов.</p>
+        <div id="pendingList"></div>
+      </section>
+
+      <!-- ADD CARD (ONE-TIME PREVIEW BEFORE SAVE) -->
+      <section class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <h2 style="margin:0;">Добавить карту</h2>
+          <span id="limitCounter" class="subtitle"></span>
+        </div>
+
+        <div class="notice">
+          🔒 Предпросмотр кода доступен <b>только до сохранения</b>. После отправки на часы полный номер и QR/штрихкод больше не отображаются в браузере — хранится только маска <code>XXX***YYY</code>.
+        </div>
+
+        <div id="presetsGrid" class="presets"></div>
+
+        <div class="row" style="margin-bottom:12px;">
+          <button id="scanCamBtn" type="button" class="btn btn-secondary btn-sm">📷 Камера</button>
+          <label class="btn btn-secondary btn-sm" style="text-align:center; margin:0; display:flex; align-items:center; justify-content:center;">
+            🖼 Скриншот / Фото
+            <input id="scanFileInput" type="file" accept="image/*" style="display:none;" />
+          </label>
+        </div>
+
+        <div id="cameraBox">
+          <div id="qr-reader" style="width:100%;"></div>
+          <button id="stopCamBtn" type="button" class="btn btn-danger btn-sm" style="width:100%; border-radius:0;">Закрыть камеру</button>
+        </div>
+        <div id="qr-file-reader" class="hidden"></div>
+
+        <label for="cardLabel">Название на часах</label>
+        <input id="cardLabel" placeholder="Например: Lidl Plus" maxlength="48" />
+
+        <label for="cardValue">Номер карты / текст QR-кода (или вставьте скриншот Ctrl+V)</label>
+        <input id="cardValue" placeholder="Вставьте или отсканируйте код..." autocomplete="off" />
+
+        <label for="cardType">Формат кода</label>
+        <select id="cardType">
+          <option value="auto">Авто (умный выбор под магазин)</option>
+          <option value="qr">QR-код (Lidl Plus / приложения)</option>
+          <option value="ean13">EAN-13 (классический штрихкод 13 цифр)</option>
+          <option value="code128">Code 128 (универсальный штрихкод)</option>
+          <option value="code39">Code 39</option>
+        </select>
+
+        <div id="livePreviewWrap" class="hidden">
+          <div class="preview-box">
+            <canvas id="previewCanvas" width="240" height="240"></canvas>
+            <div id="previewMeta" class="preview-meta"></div>
+          </div>
+        </div>
+
+        <button id="saveCardBtn" class="btn btn-primary">Сохранить и отправить на часы</button>
+      </section>
+
+      <!-- MASKED CARDS LIST -->
+      <section class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <h2 style="margin:0;">Ваши карты (маскированный вид)</h2>
+          <span id="syncVer" class="subtitle"></span>
+        </div>
+        <div id="cardsList"></div>
+      </section>
+
+      <!-- SESSION & ACCESS CONTROL -->
+      <section class="card">
+        <h2>Ссылка сессии и доступ</h2>
+        <p style="font-size:12px;">Используйте эту ссылку для быстрого доступа к списку карт. Поиск отключён (<code>noindex</code>).</p>
+        <div class="session-bar">
+          <span id="sessionUrlText">/w/...</span>
+          <button id="copySessionBtn" class="pill">Копировать</button>
+        </div>
+        <button id="rotateUidBtn" class="btn btn-danger btn-sm" style="width:100%;">Сбросить ссылку и перевыпустить UID</button>
+      </section>
+
+      <!-- PRO BANNER -->
+      <section id="proBanner" class="card hidden">
+        <h2>Безлимит карт (Pro)</h2>
+        <p id="proDesc">Бесплатно доступны 2 карты. Разблокируйте безлимитное количество карт для всей семьи.</p>
+        <div class="row">
+          <button id="stripeBtn" class="btn btn-pro">Разблокировать Pro</button>
+        </div>
+        <div id="promoWrap" style="margin-top:12px;">
+          <label for="promoInput">Есть промокод?</label>
+          <div class="row">
+            <input id="promoInput" placeholder="Введите промокод" style="margin:0;" />
+            <button id="promoBtn" class="btn btn-secondary btn-sm" style="flex:0 0 auto;">Применить</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const TOKEN_KEY = "watchcards_web_token";
+    const UID_KEY = "watchcards_uid";
+    let webToken = localStorage.getItem(TOKEN_KEY) || "";
+    let currentUid = localStorage.getItem(UID_KEY) || "";
+    let state = null;
+    let selectedStore = "lidl";
+    let html5Qr = null;
+    let previewTimer = null;
+    let webPollTimer = null;
+
+    const $ = (id) => document.getElementById(id);
+
+    function showAlert(msg, type = "err") {
+      const box = $("alertBox");
+      box.textContent = msg;
+      box.className = `alert show ${type}`;
+      setTimeout(() => box.classList.remove("show"), 6000);
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[s]));
+    }
+
+    function clearPreviewCanvas() {
+      const canvas = $("previewCanvas");
+      if (canvas) {
+        const ctx = canvas.getContext("2d");
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+      $("previewMeta").textContent = "";
+      $("livePreviewWrap").classList.add("hidden");
+    }
+
+    async function api(path, options = {}) {
+      const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+      if (webToken) headers["X-Web-Token"] = webToken;
+      const res = await fetch(path, { ...options, headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const err = new Error(data.detail || `Ошибка ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      return data;
+    }
+
+    function drawBits(canvas, format, size, bits) {
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "#000000";
+
+      if (format === "qr" && size > 0) {
+        const quiet = 3;
+        const total = size + quiet * 2;
+        const cell = Math.floor(Math.min(w, h) / total);
+        const offsetX = Math.floor((w - cell * size) / 2);
+        const offsetY = Math.floor((h - cell * size) / 2);
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
+            if (bits[r * size + c] === "1") {
+              ctx.fillRect(offsetX + c * cell, offsetY + r * cell, cell, cell);
+            }
+          }
+        }
+      } else if (format === "barcode" && bits.length > 0) {
+        const quietCols = 10;
+        const totalCols = bits.length + quietCols * 2;
+        const barW = Math.max(1, Math.floor(w / totalCols));
+        const drawnW = barW * bits.length;
+        const offsetX = Math.floor((w - drawnW) / 2);
+        const barH = Math.floor(h * 0.56);
+        const offsetY = Math.floor((h - barH) / 2);
+        for (let i = 0; i < bits.length; i++) {
+          if (bits[i] === "1") {
+            ctx.fillRect(offsetX + i * barW, offsetY, barW, barH);
+          }
+        }
+      }
+    }
+
+    function renderPresets() {
+      const grid = $("presetsGrid");
+      grid.innerHTML = "";
+      const presets = state?.presets || {};
+      for (const [id, info] of Object.entries(presets)) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `preset-btn ${selectedStore === id ? "active" : ""}`;
+        btn.innerHTML = `<span class="dot" style="background:${info.color}"></span><span>${escapeHtml(info.name)}</span>`;
+        btn.onclick = () => {
+          selectedStore = id;
+          if (!$("cardLabel").value || Object.values(presets).some(p => p.name === $("cardLabel").value)) {
+            $("cardLabel").value = info.name;
+          }
+          renderPresets();
+          schedulePreview();
+        };
+        grid.appendChild(btn);
+      }
+      if (!$("cardLabel").value && presets[selectedStore]) {
+        $("cardLabel").value = presets[selectedStore].name;
+      }
+    }
+
+    function renderCards() {
+      const list = $("cardsList");
+      list.innerHTML = "";
+      const cards = state.cards || [];
+      if (!cards.length) {
+        list.innerHTML = `<p style="margin:0;">Пока пусто. Отсканируйте или введите первую карту выше.</p>`;
+        return;
+      }
+      for (const card of cards) {
+        const item = document.createElement("div");
+        item.className = "card-item";
+        item.innerHTML = `
+          <div class="card-left">
+            <div class="card-badge" style="background:${escapeHtml(card.color_hex)}"></div>
+            <div style="min-width:0;">
+              <div class="card-title">${escapeHtml(card.label)}</div>
+              <div class="card-sub">${escapeHtml(card.symbology.toUpperCase())} · ${escapeHtml(card.masked_value)}</div>
+            </div>
+          </div>
+          <div style="display:flex; gap:6px; flex-shrink:0;">
+            <button class="pill edit-btn" title="Переименовать (требуется подтверждение)">Изм.</button>
+            <button class="pill del-btn" style="color:#fca5a5;" title="Удалить (требуется подтверждение)">✕</button>
+          </div>
+        `;
+        item.querySelector(".edit-btn").onclick = () => requestRenameCard(card);
+        item.querySelector(".del-btn").onclick = () => requestDeleteCard(card.card_uid);
+        list.appendChild(item);
+      }
+    }
+
+    function renderPendingActions() {
+      const pending = state?.pending_actions || [];
+      const sec = $("pendingSection");
+      const list = $("pendingList");
+      list.innerHTML = "";
+      if (!pending.length) {
+        sec.classList.add("hidden");
+        clearInterval(webPollTimer);
+        webPollTimer = null;
+        return;
+      }
+      sec.classList.remove("hidden");
+      $("pendingCount").textContent = String(pending.length);
+
+      for (const act of pending) {
+        const box = document.createElement("div");
+        box.className = "action-item";
+        const expText = act.expires_at ? new Date(act.expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+        box.innerHTML = `
+          <div style="display:flex; justify-content:space-between; gap:8px; margin-bottom:8px;">
+            <div style="font-weight:700; font-size:14px;">${escapeHtml(act.summary)}</div>
+            <div class="subtitle">до ${escapeHtml(expText)}</div>
+          </div>
+          <div class="row" style="align-items:center;">
+            <input type="text" inputmode="numeric" maxlength="6" placeholder="Код с часов" class="act-code-input" />
+            <button class="btn btn-ok btn-sm act-confirm-btn" style="flex:0 0 auto;">OK</button>
+            <button class="btn btn-secondary btn-sm act-cancel-btn" style="flex:0 0 auto;">Отмена</button>
+          </div>
+        `;
+        box.querySelector(".act-confirm-btn").onclick = async () => {
+          const code = box.querySelector(".act-code-input").value.trim();
+          if (code.length !== 6) return showAlert("Введите 6-значный код с экрана часов");
+          await confirmActionByCode(act.action_uid, code);
+        };
+        box.querySelector(".act-cancel-btn").onclick = () => cancelAction(act.action_uid);
+        list.appendChild(box);
+      }
+
+      if (!webPollTimer) {
+        webPollTimer = setInterval(() => {
+          loadState(true);
+          if (!$("venuSimSection").classList.contains("hidden")) syncSimWatch();
+        }, 3000);
+      }
+    }
+
+    async function loadState(silent = false) {
+      if (!webToken) {
+        $("pairSection").classList.remove("hidden");
+        $("appSection").classList.add("hidden");
+        $("planBadge").classList.add("hidden");
+        $("unpairBtn").classList.add("hidden");
+        clearInterval(webPollTimer);
+        webPollTimer = null;
+        return;
+      }
+      try {
+        state = await api("/api/web/state");
+        const dev = state.device;
+        currentUid = dev.uid;
+        localStorage.setItem(UID_KEY, currentUid);
+
+        $("pairSection").classList.add("hidden");
+        $("appSection").classList.remove("hidden");
+        $("planBadge").classList.remove("hidden");
+        $("unpairBtn").classList.remove("hidden");
+
+        $("planBadge").textContent = dev.is_pro ? "PRO ∞" : `FREE ${dev.card_count}/${dev.free_limit}`;
+        $("planBadge").className = `pill ${dev.is_pro ? "pro" : ""}`;
+        $("limitCounter").textContent = dev.is_pro ? "Безлимит (Pro)" : `${dev.card_count} из ${dev.free_limit} бесплатно`;
+        $("syncVer").textContent = `sync v${dev.sync_version}`;
+        $("sessionUrlText").textContent = dev.session_url || `${window.location.origin}/w/${dev.uid}`;
+
+        const banner = $("proBanner");
+        if (dev.is_pro) {
+          banner.classList.add("hidden");
+        } else {
+          banner.classList.remove("hidden");
+          $("proDesc").textContent = `Бесплатно доступны ${dev.free_limit} карты. Pro (${state.billing.pro_price_label}) открывает безлимит карт на часах.`;
+          $("stripeBtn").classList.toggle("hidden", !state.billing.stripe_enabled);
+          $("promoWrap").classList.toggle("hidden", !state.billing.promo_enabled);
+        }
+
+        renderPresets();
+        renderCards();
+        renderPendingActions();
+      } catch (err) {
+        if (err.status === 401) {
+          localStorage.removeItem(TOKEN_KEY);
+          localStorage.removeItem(UID_KEY);
+          webToken = "";
+          currentUid = "";
+          if (!silent) showAlert("Сессия была отозвана или ссылка сброшена. Отсканируйте новый QR с часов.");
+          loadState(true);
+        } else if (!silent) {
+          showAlert(err.message);
+        }
+      }
+    }
+
+    function schedulePreview() {
+      clearTimeout(previewTimer);
+      const value = $("cardValue").value.trim();
+      if (!value) {
+        clearPreviewCanvas();
+        return;
+      }
+      previewTimer = setTimeout(async () => {
+        try {
+          const data = await api("/api/web/cards/preview", {
+            method: "POST",
+            body: JSON.stringify({
+              store_id: selectedStore,
+              code_value: value,
+              requested_type: $("cardType").value,
+            }),
+          });
+          $("livePreviewWrap").classList.remove("hidden");
+          const canvas = $("previewCanvas");
+          canvas.height = data.format === "qr" ? 220 : 150;
+          drawBits(canvas, data.format, data.size, data.bits);
+          $("previewMeta").textContent = `${data.symbology.toUpperCase()} (${data.size} ${data.format === "qr" ? "x " + data.size : "bars"}) · ${data.masked_value}`;
+        } catch (err) {
+          clearPreviewCanvas();
+        }
+      }, 220);
+    }
+
+    async function claimUid(rawInput) {
+      const code = rawInput.trim();
+      if (!code) return showAlert("Введите UID сессии");
+      try {
+        const res = await api("/api/pair/claim", {
+          method: "POST",
+          body: JSON.stringify({ code }),
+        });
+        webToken = res.web_token;
+        currentUid = res.uid;
+        localStorage.setItem(TOKEN_KEY, webToken);
+        localStorage.setItem(UID_KEY, currentUid);
+        const targetPath = `/w/${encodeURIComponent(currentUid)}`;
+        if (window.location.pathname !== targetPath) {
+          window.history.replaceState({}, document.title, targetPath);
+        }
+        showAlert("Сессия часов открыта!", "ok");
+        await loadState();
+      } catch (err) {
+        showAlert(err.message);
+      }
+    }
+
+    async function requestRenameCard(card) {
+      const newLabel = window.prompt("Новое название карты на часах:", card.label);
+      if (!newLabel || newLabel.trim() === card.label) return;
+      try {
+        const res = await api(`/api/web/cards/${encodeURIComponent(card.card_uid)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ label: newLabel.trim() }),
+        });
+        showAlert(res.message || "Запрос ожидает подтверждения.", "ok");
+        await loadState();
+        if (!$("venuSimSection").classList.contains("hidden")) await syncSimWatch();
+      } catch (err) {
+        showAlert(err.message);
+      }
+    }
+
+    async function requestDeleteCard(cardUid) {
+      try {
+        const res = await api(`/api/web/cards/${encodeURIComponent(cardUid)}`, { method: "DELETE" });
+        showAlert(res.message || "Удаление ожидает подтверждения.", "ok");
+        await loadState();
+        if (!$("venuSimSection").classList.contains("hidden")) await syncSimWatch();
+      } catch (err) {
+        showAlert(err.message);
+      }
+    }
+
+    async function confirmActionByCode(actionUid, code) {
+      try {
+        const res = await api(`/api/web/actions/${encodeURIComponent(actionUid)}/confirm`, {
+          method: "POST",
+          body: JSON.stringify({ confirm_code: code }),
+        });
+        if (res.new_uid && res.new_web_token) {
+          webToken = res.new_web_token;
+          currentUid = res.new_uid;
+          localStorage.setItem(TOKEN_KEY, webToken);
+          localStorage.setItem(UID_KEY, currentUid);
+          window.history.replaceState({}, document.title, `/w/${encodeURIComponent(currentUid)}`);
+          showAlert("UID перевыпущен! Старая ссылка больше не работает.", "ok");
+        } else {
+          showAlert("Действие подтверждено и применено.", "ok");
+        }
+        await loadState();
+        if (!$("venuSimSection").classList.contains("hidden")) await syncSimWatch();
+      } catch (err) {
+        showAlert(err.message);
+      }
+    }
+
+    async function cancelAction(actionUid) {
+      try {
+        await api(`/api/web/actions/${encodeURIComponent(actionUid)}`, { method: "DELETE" });
+        await loadState();
+        if (!$("venuSimSection").classList.contains("hidden")) await syncSimWatch();
+      } catch (err) {
+        showAlert(err.message);
+      }
+    }
+
+    async function decodeImageFile(file) {
+      if ("BarcodeDetector" in window) {
+        try {
+          const detector = new BarcodeDetector();
+          const bitmap = await createImageBitmap(file);
+          const barcodes = await detector.detect(bitmap);
+          if (barcodes && barcodes.length > 0) return barcodes[0];
+        } catch (_) {}
+      }
+      if (window.Html5Qrcode) {
+        const scanner = new Html5Qrcode("qr-file-reader");
+        const result = await scanner.scanFileV2(file, false);
+        scanner.clear();
+        return { rawValue: result.decodedText, format: result.result?.format?.formatName || "" };
+      }
+      throw new Error("Сканер изображений не загрузился");
+    }
+
+    function applyScannedBarcode(rawValue, formatHint = "") {
+      $("cardValue").value = rawValue;
+      const hint = String(formatHint).toLowerCase();
+      if (hint.includes("qr")) $("cardType").value = "qr";
+      else if (hint.includes("ean_13") || hint.includes("ean13")) $("cardType").value = "ean13";
+      else if (hint.includes("code_128") || hint.includes("code128")) $("cardType").value = "code128";
+      else $("cardType").value = "auto";
+      schedulePreview();
+      showAlert("Код распознан! Проверьте предпросмотр и нажмите «Сохранить».", "ok");
+    }
+
+    $("claimBtn").onclick = () => claimUid($("pairCodeInput").value);
+    $("demoWatchBtn").onclick = () => openVenuSimulator(true);
+
+    $("copySessionBtn").onclick = async () => {
+      const url = $("sessionUrlText").textContent;
+      try {
+        await navigator.clipboard.writeText(url);
+        showAlert("Ссылка скопирована!", "ok");
+      } catch (_) {
+        showAlert("Не удалось скопировать автоматически.");
+      }
+    };
+
+    $("rotateUidBtn").onclick = async () => {
+      try {
+        const res = await api("/api/web/actions/rotate-uid", { method: "POST" });
+        showAlert(res.message || "Подтвердите перевыпуск UID на часах или кодом.", "ok");
+        await loadState();
+        if (!$("venuSimSection").classList.contains("hidden")) await syncSimWatch();
+      } catch (err) {
+        showAlert(err.message);
+      }
+    };
+
+    // ---------------- VENU 2 SIMULATOR ----------------
+    const SIM_TOKEN_KEY = "watchcards_sim_device_token";
+    let simDeviceToken = localStorage.getItem(SIM_TOKEN_KEY) || "";
+    let simScreenMode = "GLANCE"; // GLANCE | LIST | QR_PAIR | SCAN | CONFIRM
+    let simCards = [];
+    let simPendingActions = [];
+    let simPairData = null;
+    let simScanCard = null;
+    let simPollTimer = null;
+
+    function openVenuSimulator(autoChoose = false) {
+      $("venuSimSection").classList.remove("hidden");
+      syncSimWatch().then(() => {
+        if (autoChoose && !simCards.length && !simPendingActions.length) {
+          simStartChooseLoyalty();
+        } else {
+          renderVenuSim();
+        }
+      });
+    }
+
+    $("toggleSimBtn").onclick = () => {
+      const sec = $("venuSimSection");
+      if (sec.classList.contains("hidden")) {
+        openVenuSimulator(false);
+      } else {
+        sec.classList.add("hidden");
+        clearInterval(simPollTimer);
+      }
+    };
+
+    $("simModeGlanceBtn").onclick = () => { simScreenMode = "GLANCE"; renderVenuSim(); };
+    $("simModeListBtn").onclick = () => { simScreenMode = "LIST"; syncSimWatch(); };
+    $("simResetBtn").onclick = () => {
+      localStorage.removeItem(SIM_TOKEN_KEY);
+      simDeviceToken = "";
+      simCards = [];
+      simPendingActions = [];
+      simPairData = null;
+      simScreenMode = "GLANCE";
+      clearInterval(simPollTimer);
+      renderVenuSim();
+    };
+
+    async function syncSimWatch() {
+      if (!simDeviceToken) {
+        renderVenuSim();
+        return;
+      }
+      try {
+        const res = await fetch(`/api/watch/cards?token=${encodeURIComponent(simDeviceToken)}`);
+        if (res.status === 401) {
+          localStorage.removeItem(SIM_TOKEN_KEY);
+          simDeviceToken = "";
+          renderVenuSim();
+          return;
+        }
+        const data = await res.json();
+        simCards = data.cards || [];
+        simPendingActions = data.pending_actions || [];
+        if (simPendingActions.length > 0 && simScreenMode !== "SCAN") {
+          simScreenMode = "CONFIRM";
+        } else if (simScreenMode === "CONFIRM" && simPendingActions.length === 0) {
+          simScreenMode = "LIST";
+        } else if (simScreenMode === "QR_PAIR" && data.paired) {
+          clearInterval(simPollTimer);
+          simScreenMode = "LIST";
+          showAlert("Часы Venu 2 получили привязку и синхронизировались!", "ok");
+        }
+        renderVenuSim();
+      } catch (_) {
+        renderVenuSim();
+      }
+    }
+
+    async function simStartChooseLoyalty() {
+      try {
+        let res;
+        if (!simDeviceToken) {
+          res = await fetch("/api/pair/start", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ device_name: "Garmin Venu 2 (Sim)" }),
+          });
+        } else {
+          res = await fetch(`/api/pair/relink?token=${encodeURIComponent(simDeviceToken)}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({}),
+          });
+        }
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Ошибка создания QR");
+        simDeviceToken = data.device_token;
+        localStorage.setItem(SIM_TOKEN_KEY, simDeviceToken);
+        simPairData = data;
+        simScreenMode = "QR_PAIR";
+        clearInterval(simPollTimer);
+        simPollTimer = setInterval(syncSimWatch, 2500);
+        renderVenuSim();
+      } catch (err) {
+        showAlert(err.message);
+      }
+    }
+
+    async function simConfirmAction(actionUid, decision) {
+      try {
+        const res = await fetch(`/api/watch/actions/${encodeURIComponent(actionUid)}/confirm`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Device-Token": simDeviceToken },
+          body: JSON.stringify({ decision }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Ошибка подтверждения");
+        showAlert(decision === "approve" ? "Подтверждено на часах!" : "Отклонено на часах.", "ok");
+        await syncSimWatch();
+        await loadState(true);
+      } catch (err) {
+        showAlert(err.message);
+      }
+    }
+
+    function simBack() {
+      if (simScreenMode === "SCAN") simScreenMode = "LIST";
+      else if (simScreenMode === "QR_PAIR") { clearInterval(simPollTimer); simScreenMode = "LIST"; }
+      else if (simScreenMode === "LIST" || simScreenMode === "CONFIRM") simScreenMode = "GLANCE";
+      renderVenuSim();
+    }
+
+    $("simBackBtn").onclick = simBack;
+    $("venuBtnBot").onclick = simBack;
+    $("venuBtnTop").onclick = () => {
+      if (simScreenMode === "GLANCE") {
+        simScreenMode = "LIST";
+        syncSimWatch();
+      } else if (simScreenMode === "LIST") {
+        if (simCards.length) {
+          simScanCard = simCards[0];
+          simScreenMode = "SCAN";
+          renderVenuSim();
+        } else {
+          simStartChooseLoyalty();
+        }
+      } else {
+        simBack();
+      }
+    };
+
+    $("simScanQrPhoneBtn").onclick = async () => {
+      if (!simPairData?.uid) return;
+      $("pairCodeInput").value = simPairData.uid;
+      await claimUid(simPairData.uid);
+      await syncSimWatch();
+    };
+
+    function renderVenuSim() {
+      const scr = $("venuScreen");
+      const scanBtn = $("simScanQrPhoneBtn");
+      const hint = $("simHint");
+      scr.className = "venu-screen";
+      scr.onclick = null;
+      scanBtn.classList.add("hidden");
+
+      if (simScreenMode === "CONFIRM" && simPendingActions.length > 0) {
+        const act = simPendingActions[0];
+        scr.innerHTML = `
+          <div style="font-size:10px; color:#fbbf24; font-weight:700; letter-spacing:0.6px; margin-bottom:6px;">ПОДТВЕРДИТЬ?</div>
+          <div style="font-size:13px; font-weight:700; color:#fff; text-align:center; padding:0 18px; margin-bottom:6px;">${escapeHtml(act.summary)}</div>
+          <div style="font-size:18px; font-weight:800; letter-spacing:3px; color:#38bdf8; font-family:ui-monospace,monospace; margin-bottom:10px;">${escapeHtml(act.confirm_code || "------")}</div>
+          <div style="display:flex; gap:8px;">
+            <button id="simApproveBtn" class="btn btn-ok btn-sm">✓ OK</button>
+            <button id="simRejectBtn" class="btn btn-danger btn-sm">✕ Нет</button>
+          </div>
+        `;
+        scr.querySelector("#simApproveBtn").onclick = (e) => { e.stopPropagation(); simConfirmAction(act.action_uid, "approve"); };
+        scr.querySelector("#simRejectBtn").onclick = (e) => { e.stopPropagation(); simConfirmAction(act.action_uid, "reject"); };
+        hint.textContent = "Нажмите OK на часах или введите 6-значный код в браузере.";
+      } else if (simScreenMode === "GLANCE") {
+        const names = simCards.length
+          ? simCards.slice(0, 3).map(c => escapeHtml(c.label)).join(" · ") + (simCards.length > 3 ? ` +${simCards.length - 3}` : "")
+          : "+ Choose Loyalty";
+        scr.innerHTML = `
+          <div style="font-size:11px; color:#64748b; margin-bottom:10px;">12:45 · VENU 2 GLANCE</div>
+          <div class="venu-glance">
+            <div style="font-size:11px; font-weight:700; color:#38bdf8; letter-spacing:0.6px;">LOYALTY CARDS</div>
+            <div style="font-size:14px; font-weight:600; color:#fff; margin-top:4px;">${names}</div>
+          </div>
+          <div style="font-size:11px; color:#64748b; margin-top:12px;">Нажмите на тайл</div>
+        `;
+        scr.onclick = () => { simScreenMode = "LIST"; syncSimWatch(); };
+        hint.textContent = "Тайл на циферблате Venu 2: нажмите на него, чтобы открыть карточки.";
+      } else if (simScreenMode === "LIST") {
+        const rowsHtml = simCards.slice(0, 3).map((c, idx) => `
+          <div class="venu-row" data-card-idx="${idx}">
+            <span style="display:flex; align-items:center; gap:7px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+              <span style="width:7px; height:18px; border-radius:4px; background:${escapeHtml(c.color)}; display:inline-block; flex-shrink:0;"></span>
+              <span>${escapeHtml(c.label)}</span>
+            </span>
+            <span style="font-size:10px; color:#94a3b8;">${escapeHtml(c.symbology.toUpperCase())}</span>
+          </div>
+        `).join("");
+        scr.innerHTML = `
+          <div style="font-size:10px; color:#94a3b8; margin-bottom:8px;">WATCHCARDS (${simCards.length})</div>
+          <div class="venu-list">
+            <div id="simChooseBtn" class="venu-row choose">+ Choose Loyalty</div>
+            ${rowsHtml || `<div style="font-size:11px; color:#64748b; text-align:center; padding:8px;">Нет карт. Нажмите + Choose Loyalty</div>`}
+          </div>
+        `;
+        scr.querySelector("#simChooseBtn").onclick = (e) => { e.stopPropagation(); simStartChooseLoyalty(); };
+        scr.querySelectorAll("[data-card-idx]").forEach(el => {
+          el.onclick = (e) => {
+            e.stopPropagation();
+            simScanCard = simCards[Number(el.dataset.cardIdx)];
+            simScreenMode = "SCAN";
+            renderVenuSim();
+          };
+        });
+        hint.textContent = "Нажмите «+ Choose Loyalty» для QR /w/uid или выберите карту для показа кода.";
+      } else if (simScreenMode === "QR_PAIR" && simPairData) {
+        scr.className = "venu-screen white-bg";
+        scr.innerHTML = `
+          <div style="font-size:11px; font-weight:700; margin-bottom:4px;">Choose Loyalty</div>
+          <canvas id="simQrCanvas" width="165" height="165"></canvas>
+          <div style="font-size:11px; font-weight:700; margin-top:4px; font-family:ui-monospace,monospace;">/w/${escapeHtml(simPairData.uid)}</div>
+        `;
+        drawBits($("simQrCanvas"), "qr", simPairData.qr_size, simPairData.qr_bits);
+        scanBtn.classList.remove("hidden");
+        hint.textContent = `QR ведёт на ${simPairData.pair_url}. Сканируйте телефоном или нажмите кнопку ниже.`;
+      } else if (simScreenMode === "SCAN" && simScanCard) {
+        scr.className = "venu-screen white-bg";
+        const isQr = simScanCard.format === "qr";
+        scr.innerHTML = `
+          <canvas id="simScanCanvas" width="${isQr ? 175 : 230}" height="${isQr ? 175 : 110}"></canvas>
+          <div style="font-size:11px; font-weight:700; margin-top:6px;">${escapeHtml(simScanCard.label)}</div>
+        `;
+        drawBits($("simScanCanvas"), simScanCard.format, simScanCard.size, simScanCard.bits);
+        scr.onclick = simBack;
+        hint.textContent = "Код доступен только на часах (оффлайн-режим кассы). Тап по экрану — назад.";
+      }
+    }
+
+    $("unpairBtn").onclick = () => {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(UID_KEY);
+      webToken = "";
+      currentUid = "";
+      state = null;
+      clearPreviewCanvas();
+      if (window.location.pathname !== "/") {
+        window.history.replaceState({}, document.title, "/");
+      }
+      loadState(true);
+    };
+
+    $("cardValue").addEventListener("input", schedulePreview);
+    $("cardType").addEventListener("change", schedulePreview);
+
+    $("saveCardBtn").onclick = async () => {
+      const label = $("cardLabel").value.trim() || "Card";
+      const code_value = $("cardValue").value.trim();
+      if (!code_value) return showAlert("Введите или отсканируйте номер карты");
+      try {
+        const res = await api("/api/web/cards", {
+          method: "POST",
+          body: JSON.stringify({
+            store_id: selectedStore,
+            label,
+            code_value,
+            requested_type: $("cardType").value,
+          }),
+        });
+        // Strict one-time policy: wipe plaintext input and preview canvas immediately after save
+        $("cardValue").value = "";
+        clearPreviewCanvas();
+        showAlert(`Карта «${res.card.label}» (${res.card.masked_value}) сохранена и отправлена на часы.`, "ok");
+        await loadState();
+        if (!$("venuSimSection").classList.contains("hidden")) await syncSimWatch();
+      } catch (err) {
+        showAlert(err.message);
+      }
+    };
+
+    $("scanFileInput").onchange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const res = await decodeImageFile(file);
+        applyScannedBarcode(res.rawValue, res.format);
+      } catch (_) {
+        showAlert("Не удалось распознать код на фото. Попробуйте обрезать ближе к штрихкоду/QR.");
+      } finally {
+        e.target.value = "";
+      }
+    };
+
+    document.addEventListener("paste", async (e) => {
+      const items = e.clipboardData?.items || [];
+      for (const item of items) {
+        if (item.type.startsWith("image/")) {
+          const file = item.getAsFile();
+          if (file) {
+            try {
+              const res = await decodeImageFile(file);
+              applyScannedBarcode(res.rawValue, res.format);
+            } catch (_) {
+              showAlert("Вставлено изображение, но код не распознан.");
+            }
+          }
+        }
+      }
+    });
+
+    $("scanCamBtn").onclick = async () => {
+      if (!window.Html5Qrcode) return showAlert("Библиотека камеры ещё загружается");
+      $("cameraBox").style.display = "block";
+      html5Qr = new Html5Qrcode("qr-reader");
+      try {
+        await html5Qr.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 240, height: 180 } },
+          (decodedText, decodedResult) => {
+            applyScannedBarcode(decodedText, decodedResult?.result?.format?.formatName || "");
+            stopCamera();
+          }
+        );
+      } catch (_) {
+        $("cameraBox").style.display = "none";
+        showAlert("Нет доступа к камере (нужен HTTPS или localhost).");
+      }
+    };
+
+    async function stopCamera() {
+      if (html5Qr) {
+        try { await html5Qr.stop(); html5Qr.clear(); } catch (_) {}
+        html5Qr = null;
+      }
+      $("cameraBox").style.display = "none";
+    }
+    $("stopCamBtn").onclick = stopCamera;
+
+    $("stripeBtn").onclick = async () => {
+      try {
+        const res = await api("/api/billing/checkout", { method: "POST" });
+        if (res.checkout_url) window.location.href = res.checkout_url;
+      } catch (err) {
+        showAlert(err.message);
+      }
+    };
+
+    $("promoBtn").onclick = async () => {
+      const code = $("promoInput").value.trim();
+      if (!code) return;
+      try {
+        await api("/api/billing/promo", {
+          method: "POST",
+          body: JSON.stringify({ code }),
+        });
+        $("promoInput").value = "";
+        showAlert("Pro активирован!", "ok");
+        await loadState();
+      } catch (err) {
+        showAlert(err.message);
+      }
+    };
+
+    // Route handling: strictly case-sensitive /w/<7-char UID>
+    const pathMatch = window.location.pathname.match(/^\/w\/([a-zA-Z0-9]{7})\/?$/);
+    const params = new URLSearchParams(window.location.search);
+
+    if (pathMatch) {
+      const urlUid = pathMatch[1];
+      $("pairCodeInput").value = urlUid;
+      if (webToken && currentUid === urlUid) {
+        loadState();
+      } else {
+        claimUid(urlUid);
+      }
+    } else if (window.location.pathname.startsWith("/w/")) {
+      showAlert("Сессия не найдена или ссылка была сброшена владельцем.");
+      webToken = "";
+      loadState(true);
+    } else {
+      loadState(true);
+    }
+
+    if (params.get("paid") === "1") {
+      const sessionId = params.get("session_id");
+      window.history.replaceState({}, document.title, window.location.pathname);
+      if (sessionId && webToken) {
+        api("/api/billing/verify", {
+          method: "POST",
+          body: JSON.stringify({ session_id: sessionId }),
+        })
+          .then((res) => {
+            if (res.is_pro) {
+              showAlert("Оплата подтверждена! Pro активирован.", "ok");
+              loadState();
+            }
+          })
+          .catch((err) => showAlert(err.message));
+      } else {
+        showAlert("Оплата прошла! Синхронизируем Pro-статус...", "ok");
+        setTimeout(() => loadState(true), 1800);
+      }
+    }
+  </script>
+</body>
+</html>

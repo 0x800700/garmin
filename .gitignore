@@ -1,0 +1,6 @@
+.env
+*.db
+__pycache__/
+.pytest_cache/
+garmin-app/bin/
+garmin-app/developer_key.der
