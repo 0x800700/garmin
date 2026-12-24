@@ -10,7 +10,13 @@ Key features:
 
 See [HANDOFF.md](HANDOFF.md) for current deployment status and continuation notes, and [ARCHITECTURE.md](ARCHITECTURE.md) for technical details.
 
-## Active Dev Environment (`192.168.88.200`)
+## Source of Truth & Deployment Workflow
+- **Primary repository (single source of truth):** `https://github.com/0x800700/garmin` (`git@github.com:0x800700/garmin.git`, branch `main`).
+- **Deployment:** Railway deploys directly from GitHub (`main`) using `Dockerfile` and `railway.json`.
+- **Working rule:** All project changes are made via this Git repository and pushed to GitHub (`origin/main`). Do not treat local dev copies (`192.168.88.200`) as a source of truth or deploy manually outside GitHub.
+
+## Legacy / Optional Local Dev (`192.168.88.200`)
+- Kept only for reference; not used as primary deployment source.
 - Web UI & Venu 2 Simulator: http://192.168.88.200:8000
 - Healthcheck: http://192.168.88.200:8000/health
 - Remote path: `192.168.88.200:/home/bcdl_dev/garmin-cards`
@@ -40,7 +46,9 @@ BUILD_MODE=iq docker compose --profile garmin run --rm garmin-builder
 Outputs are written to `garmin-app/bin/`. Back up `garmin-app/developer_key.der` safely once generated.
 
 ## Deploy to Railway.app
-1. Push `garmin-cards` to its own GitHub repository and create a Railway service (`Dockerfile` and `railway.json` are preconfigured).
-2. Add a Railway PostgreSQL database (`DATABASE_URL` is injected automatically).
-3. Configure env vars from `.env.example` (`PUBLIC_BASE_URL`, `FORCE_HTTPS=true`, `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET`, `ALLOW_DEMO_UNLOCK=false`).
-4. Set `serverUrl` in `garmin-app/resources/properties/properties.xml` to your Railway HTTPS URL before exporting `WatchCards.iq`.
+Railway is connected directly to `0x800700/garmin` (`main`) and deploys automatically from GitHub (`Dockerfile` and `railway.json` are preconfigured).
+
+Initial setup checklist:
+1. Add a Railway PostgreSQL database (`DATABASE_URL` is injected automatically).
+2. Configure env vars from `.env.example` (`PUBLIC_BASE_URL`, `FORCE_HTTPS=true`, `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET`, `ALLOW_DEMO_UNLOCK=false`).
+3. Set `serverUrl` in `garmin-app/resources/properties/properties.xml` to your Railway HTTPS URL before exporting `WatchCards.iq`.

@@ -1,12 +1,17 @@
 # WatchCards — Project Handoff
 
-**Last Updated:** 2026-12-24  
-**Local Source:** `/Users/0x800700/Documents/CODE/vas/garmin-cards` *(not a git repo yet)*  
-**Active Dev Server (`rpi5`, `aarch64`):** `192.168.88.200:/home/bcdl_dev/garmin-cards`  
+**Last Updated:** 2026-12-25  
+**Primary Source of Truth (GitHub):** `git@github.com:0x800700/garmin.git` (branch `main`)  
+**Production Deployment:** **Railway.app** (deploys directly from GitHub `main`)  
+**Local Source:** `/Users/0x800700/Documents/CODE/vas/garmin-cards`  
+**Legacy Dev Server (`rpi5`, `aarch64`, secondary/reference only):** `192.168.88.200:/home/bcdl_dev/garmin-cards`  
 **SSH Access:** `ssh -i ~/.ssh/antigravity_bcdl bcdl_dev@192.168.88.200`  
-**Live Dev URLs:** `http://192.168.88.200:8000` · `/health` · `/robots.txt` · `/docs`  
+**Legacy Dev URLs:** `http://192.168.88.200:8000` · `/health` · `/robots.txt` · `/docs`  
 **Target Watch:** Garmin Venu 2 (`venu2`, plus `venu2s`, `venu2plus`, `venu3`, `vivoactive5`, `fenix7`, `epix2`, `fr265`, `fr965`)  
 **Product Model:** Accountless Garmin loyalty card wallet (Lidl Plus, Mans Rimi, Maxima, IKI, Narvesen, custom QR/barcodes) with FomoTicker-style persistent `/w/<uid>` sessions, strict no-replay privacy model, hosted on Railway.app with Stripe freemium monetization.
+
+> [!IMPORTANT]
+> **GitHub-only workflow:** `0x800700/garmin` (`main`) is the single source of truth. Everything deploys to Railway from GitHub — work exclusively through commits/pushes to GitHub (do not treat `192.168.88.200` as primary or rsync-deploy to it for production).
 
 ---
 
@@ -77,8 +82,9 @@
 
 ### Pending Tasks
 1. **Garmin Connect IQ `.prg` / `.iq` compilation:** Monkey C files (`garmin-app/source/*.mc`) have **not** been compiled by `monkeyc` yet. `garmin-builder` needs a one-time Garmin developer login to populate `garmin_sdk_cache` (let the user run it in their own terminal — never ask for their password in chat). Also consider running `garmin-builder` on the Mac or check whether `connect-iq-sdk-manager-cli` / Garmin SDK works better on x86_64 vs `aarch64` (`rpi5`) before attempting SDK download on `rpi5`.
-2. **Initialize Git repo & deploy to Railway.app:**
-   - Set env vars: `PUBLIC_BASE_URL`, `DATABASE_URL` (Railway PostgreSQL), `FORCE_HTTPS=true`, `ALLOW_DEMO_UNLOCK=false`, `PROMO_CODES` (clear or rotate), `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET`.
+2. **Railway.app production configuration (deployed from GitHub `0x800700/garmin`, `main`):**
+   - Git repo is initialized and pushed to `origin` (`git@github.com:0x800700/garmin.git`, branch `main`).
+   - Ensure Railway env vars are set: `PUBLIC_BASE_URL`, `DATABASE_URL` (Railway PostgreSQL), `FORCE_HTTPS=true`, `ALLOW_DEMO_UNLOCK=false`, `PROMO_CODES` (clear or rotate), `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET`.
    - Update `serverUrl` in `garmin-app/resources/properties/properties.xml` from placeholder to the Railway HTTPS URL before exporting `.iq`.
 3. **Physical Garmin Venu 2 test:** Install Beta `.iq` / sideload `.prg`, verify QR scanning at Lidl/Rimi/Maxima checkouts and test `MODE_CONFIRM_ACTION` touch hitboxes on a real 416×416 screen.
 4. **Optional hardening decisions:**
@@ -144,4 +150,4 @@ GARMIN_USERNAME="your@email" GARMIN_PASSWORD="your-password" \
 ```
 
 ### Ready-to-Paste Prompt for Next Agent
-> Continue the **WatchCards (`garmin-cards`)** project. Local workspace: `/Users/0x800700/Documents/CODE/vas/garmin-cards`; active dev server: `192.168.88.200:/home/bcdl_dev/garmin-cards` (`ssh -i ~/.ssh/antigravity_bcdl bcdl_dev@192.168.88.200`, running on `http://192.168.88.200:8000`). First read `HANDOFF.md` and `ARCHITECTURE.md`. All `/w/<uid>` security requirements are implemented and 8/8 pytest tests pass. Ask me what to tackle next: compiling the Connect IQ app (`garmin-builder`), manual UI polish after testing on `192.168.88.200:8000`, or Railway + Stripe + HTTPS deployment.
+> Continue the **WatchCards (`garmin-cards`)** project. Local workspace: `/Users/0x800700/Documents/CODE/vas/garmin-cards`. **Primary source of truth is GitHub (`git@github.com:0x800700/garmin.git`, branch `main`), from which everything deploys to Railway.app — work only through GitHub.** First read `HANDOFF.md` and `ARCHITECTURE.md`. All `/w/<uid>` security requirements are implemented and 8/8 pytest tests pass. Ask me what to tackle next: compiling the Connect IQ app (`garmin-builder`), UI polish, or Railway + Stripe + HTTPS configuration.
