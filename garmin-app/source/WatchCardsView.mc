@@ -15,8 +15,10 @@ class WatchCardsView extends WatchUi.View {
     private var _api as ApiService;
     private var _mode as ViewMode = MODE_CARDS;
     private var _cards as Array<Dictionary> = [] as Array<Dictionary>;
+    private var _filteredCards as Array<Dictionary> or Null = null;
+    private var _searchQuery as String = "";
     private var _pendingActions as Array<Dictionary> = [] as Array<Dictionary>;
-    // Index 0 = "+ Choose Loyalty", Index 1..N = cards[0..N-1]
+    // Index 0 = "+ Choose Loyalty", Index 1..N = visible cards[0..N-1]
     private var _cursor as Number = 0;
     private var _scrollOffset as Number = 0;
     private var _scanCardIndex as Number = 0;
@@ -26,6 +28,7 @@ class WatchCardsView extends WatchUi.View {
     private var _initialVersion as Number = 0;
 
     private var _rowHitboxes as Array<Dictionary> = [] as Array<Dictionary>;
+    private var _searchHitbox as Dictionary or Null = null;
     private var _confirmApproveBox as Dictionary or Null = null;
     private var _confirmRejectBox as Dictionary or Null = null;
 
@@ -50,6 +53,94 @@ class WatchCardsView extends WatchUi.View {
 
     function getMode() as ViewMode {
         return _mode;
+    }
+
+    function getApi() as ApiService {
+        return _api;
+    }
+
+    function getSearchQuery() as String {
+        return _searchQuery;
+    }
+
+    function hasActiveSearch() as Boolean {
+        return _filteredCards != null;
+    }
+
+    private function getVisibleCards() as Array<Dictionary> {
+        if (_filteredCards != null) {
+            return _filteredCards as Array<Dictionary>;
+        }
+        return _cards;
+    }
+
+    function applySearchQuery(query as String) as Void {
+        _searchQuery = query;
+        var q = query.toLower();
+        if (q.length() == 0) {
+            _filteredCards = null;
+            _cursor = (_cards.size() > 0) ? 1 : 0;
+            _scrollOffset = 0;
+            WatchUi.requestUpdate();
+            return;
+        }
+        var exact = [] as Array<Dictionary>;
+        var prefix = [] as Array<Dictionary>;
+        var substr = [] as Array<Dictionary>;
+        for (var i = 0; i < _cards.size(); i++) {
+            var card = _cards[i];
+            var rawLabel = card["label"];
+            if (rawLabel instanceof String) {
+                var lbl = (rawLabel as String).toLower();
+                if (lbl.equals(q)) {
+                    exact.add(card);
+                } else {
+                    var pos = lbl.find(q);
+                    if (pos != null && pos == 0) {
+                        prefix.add(card);
+                    } else if (pos != null && pos > 0) {
+                        substr.add(card);
+                    }
+                }
+            }
+        }
+        var ranked = [] as Array<Dictionary>;
+        for (var e = 0; e < exact.size(); e++) { ranked.add(exact[e]); }
+        for (var p = 0; p < prefix.size(); p++) { ranked.add(prefix[p]); }
+        for (var s = 0; s < substr.size(); s++) { ranked.add(substr[s]); }
+
+        _filteredCards = ranked;
+        _scrollOffset = 0;
+        _cursor = 0;
+        if (ranked.size() == 1) {
+            // Instant open when a unique card matches (e.g., typing "ik" -> IKEA)
+            openScanAt(0);
+            return;
+        }
+        WatchUi.requestUpdate();
+    }
+
+    function clearSearch() as Void {
+        _searchQuery = "";
+        _filteredCards = null;
+        _scrollOffset = 0;
+        _cursor = (_cards.size() > 0) ? 1 : 0;
+        WatchUi.requestUpdate();
+    }
+
+    function toggleSortMode() as Void {
+        var nextMode = _api.getSortMode().equals("auto") ? "manual" : "auto";
+        _api.setSortMode(nextMode, method(:onSortModeChanged));
+        _cards = _api.getCachedCards();
+        WatchUi.requestUpdate();
+    }
+
+    function onSortModeChanged(ok as Boolean, msg as String) as Void {
+        if (ok) {
+            refreshFromServer();
+        } else {
+            WatchUi.requestUpdate();
+        }
     }
 
     function openChooseLoyalty() as Void {
@@ -95,6 +186,9 @@ class WatchCardsView extends WatchUi.View {
         _cards = _api.getCachedCards();
         _pendingActions = _api.getPendingActions();
         var newVer = _api.getSyncVersion();
+        if (_searchQuery.length() > 0) {
+            applySearchQuery(_searchQuery);
+        }
 
         if (_pendingActions.size() > 0 && _mode != MODE_SCAN) {
             stopPollTimer();
@@ -161,7 +255,11 @@ class WatchCardsView extends WatchUi.View {
     }
 
     function moveDown() as Void {
-        var total = _cards.size() + 1;
+        var visible = getVisibleCards();
+        var total = (_filteredCards != null) ? visible.size() : (visible.size() + 1);
+        if (total == 0) {
+            return;
+        }
         if (_cursor < total - 1) {
             _cursor += 1;
         } else {
@@ -172,7 +270,11 @@ class WatchCardsView extends WatchUi.View {
     }
 
     function moveUp() as Void {
-        var total = _cards.size() + 1;
+        var visible = getVisibleCards();
+        var total = (_filteredCards != null) ? visible.size() : (visible.size() + 1);
+        if (total == 0) {
+            return;
+        }
         if (_cursor > 0) {
             _cursor -= 1;
         } else {
@@ -192,7 +294,9 @@ class WatchCardsView extends WatchUi.View {
     }
 
     function activateSelected() as Void {
-        if (_cursor == 0) {
+        if (_filteredCards != null) {
+            openScanAt(_cursor);
+        } else if (_cursor == 0) {
             openChooseLoyalty();
         } else {
             openScanAt(_cursor - 1);
@@ -200,11 +304,18 @@ class WatchCardsView extends WatchUi.View {
     }
 
     function openScanAt(cardIdx as Number) as Void {
-        if (cardIdx < 0 || cardIdx >= _cards.size()) {
+        var visible = getVisibleCards();
+        if (cardIdx < 0 || cardIdx >= visible.size()) {
             return;
         }
         _scanCardIndex = cardIdx;
         _mode = MODE_SCAN;
+        var card = visible[cardIdx];
+        var cardUid = card["card_uid"];
+        if (cardUid instanceof String) {
+            _api.recordCardOpen(cardUid as String);
+            _cards = _api.getCachedCards();
+        }
         if (Attention has :backlight) {
             Attention.backlight(true);
         }
@@ -235,6 +346,18 @@ class WatchCardsView extends WatchUi.View {
                 return true;
             }
             return false;
+        }
+        if (_searchHitbox != null && hitBox(_searchHitbox, x, y)) {
+            if (_filteredCards != null) {
+                clearSearch();
+            } else if (WatchUi has :TextPicker) {
+                WatchUi.pushView(
+                    new WatchUi.TextPicker(_searchQuery),
+                    new WatchCardsSearchDelegate(self),
+                    WatchUi.SLIDE_UP
+                );
+            }
+            return true;
         }
         for (var i = 0; i < _rowHitboxes.size(); i++) {
             var hb = _rowHitboxes[i];
@@ -267,8 +390,9 @@ class WatchCardsView extends WatchUi.View {
     }
 
     function onUpdate(dc as Dc) as Void {
-        if (_mode == MODE_SCAN && _scanCardIndex < _cards.size()) {
-            drawScanScreen(dc, _cards[_scanCardIndex]);
+        var visible = getVisibleCards();
+        if (_mode == MODE_SCAN && _scanCardIndex < visible.size()) {
+            drawScanScreen(dc, visible[_scanCardIndex]);
         } else if (_mode == MODE_CONFIRM_ACTION && _pendingActions.size() > 0) {
             drawConfirmActionScreen(dc, _pendingActions[0]);
         } else if (_mode == MODE_CHOOSE_LOYALTY) {
@@ -324,20 +448,30 @@ class WatchCardsView extends WatchUi.View {
         dc.clear();
 
         _rowHitboxes = [] as Array<Dictionary>;
+        var visible = getVisibleCards();
+        var isSearch = (_filteredCards != null);
 
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        var header = (_cards.size() > 0)
-            ? "LOYALTY (" + _cards.size().toString() + ")"
-            : "WATCHCARDS";
-        dc.drawText(w / 2, (h * 8) / 100, Graphics.FONT_XTINY, header, Graphics.TEXT_JUSTIFY_CENTER);
+        var header = isSearch
+            ? "SEARCH (" + visible.size().toString() + ") [CLR]"
+            : ((_cards.size() > 0) ? "LOYALTY (" + _cards.size().toString() + ") · [Q]" : "WATCHCARDS");
+        var headerY = (h * 7) / 100;
+        dc.drawText(w / 2, headerY, Graphics.FONT_XTINY, header, Graphics.TEXT_JUSTIFY_CENTER);
+        _searchHitbox = { "x1" => (w * 15) / 100, "x2" => (w * 85) / 100, "y1" => 0, "y2" => (h * 18) / 100 };
 
-        var totalItems = _cards.size() + 1;
+        var totalItems = isSearch ? visible.size() : (visible.size() + 1);
         var maxVisible = 3;
         var rowH = (h * 20) / 100;
         var gap = (h * 3) / 100;
         var startY = (h * 20) / 100;
         var padX = (w * 12) / 100;
         var boxW = w - (padX * 2);
+
+        if (isSearch && totalItems == 0) {
+            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(w / 2, h / 2 - 12, Graphics.FONT_SMALL, "No match", Graphics.TEXT_JUSTIFY_CENTER);
+            return;
+        }
 
         for (var slot = 0; slot < maxVisible; slot++) {
             var itemIdx = _scrollOffset + slot;
@@ -353,7 +487,7 @@ class WatchCardsView extends WatchUi.View {
                 "index" => itemIdx
             });
 
-            if (itemIdx == 0) {
+            if (!isSearch && itemIdx == 0) {
                 dc.setColor(isSelected ? Graphics.COLOR_BLUE : 0x0D2B4E, Graphics.COLOR_TRANSPARENT);
                 dc.fillRoundedRectangle(padX, y, boxW, rowH, 16);
                 dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
@@ -365,7 +499,8 @@ class WatchCardsView extends WatchUi.View {
                     Graphics.TEXT_JUSTIFY_CENTER
                 );
             } else {
-                var card = _cards[itemIdx - 1];
+                var cardIdx = isSearch ? itemIdx : (itemIdx - 1);
+                var card = visible[cardIdx];
                 var label = (card["label"] instanceof String) ? (card["label"] as String) : "Card";
                 var symb = (card["symbology"] instanceof String) ? (card["symbology"] as String).toUpper() : "";
                 var bgColor = isSelected ? 0x26324A : 0x151B28;

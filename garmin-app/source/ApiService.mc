@@ -16,10 +16,13 @@ class ApiService {
     private const KEY_PAIRED = "is_paired";
     private const KEY_IS_PRO = "is_pro";
     private const KEY_SYNC_VER = "sync_version";
+    private const KEY_SORT_MODE = "sort_mode";
+    private const KEY_USAGE_QUEUE = "usage_queue";
 
     private var _pairCallback as Method(ok as Boolean, message as String) as Void or Null = null;
     private var _syncCallback as Method(ok as Boolean, message as String) as Void or Null = null;
     private var _actionCallback as Method(ok as Boolean, message as String) as Void or Null = null;
+    private var _usageSyncInFlight as Boolean = false;
 
     function getServerUrl() as String {
         try {
@@ -80,6 +83,19 @@ class ApiService {
         return (ver instanceof Number) ? (ver as Number) : 0;
     }
 
+    function getSortMode() as String {
+        var mode = Storage.getValue(KEY_SORT_MODE);
+        return (mode instanceof String) ? (mode as String) : "auto";
+    }
+
+    function getUsageQueue() as Dictionary {
+        var q = Storage.getValue(KEY_USAGE_QUEUE);
+        if (q instanceof Dictionary) {
+            return q as Dictionary;
+        }
+        return {};
+    }
+
     function getCachedCards() as Array<Dictionary> {
         var cards = Storage.getValue(KEY_CARDS);
         if (cards instanceof Array) {
@@ -106,6 +122,141 @@ class ApiService {
         Storage.deleteValue(KEY_PENDING_ACTIONS);
         Storage.deleteValue(KEY_IS_PRO);
         Storage.deleteValue(KEY_SYNC_VER);
+        Storage.deleteValue(KEY_SORT_MODE);
+        Storage.deleteValue(KEY_USAGE_QUEUE);
+    }
+
+    function recordCardOpen(cardUid as String) as Void {
+        // 1. Queue delta for backend sync (survives offline use with no phone)
+        var queue = getUsageQueue();
+        var curDelta = queue[cardUid];
+        var nextDelta = (curDelta instanceof Number) ? ((curDelta as Number) + 1) : 1;
+        queue[cardUid] = nextDelta;
+        Storage.setValue(KEY_USAGE_QUEUE, queue);
+
+        // 2. Increment local cache use_count and re-sort immediately in auto mode
+        var cards = getCachedCards();
+        var updated = [] as Array<Dictionary>;
+        for (var i = 0; i < cards.size(); i++) {
+            var card = cards[i];
+            var uid = card["card_uid"];
+            if (uid instanceof String && (uid as String).equals(cardUid)) {
+                var cnt = card["use_count"];
+                var nextCnt = (cnt instanceof Number) ? ((cnt as Number) + 1) : 1;
+                card["use_count"] = nextCnt;
+            }
+            updated.add(card);
+        }
+        if (getSortMode().equals("auto")) {
+            updated = sortCardsByUsage(updated);
+        }
+        Storage.setValue(KEY_CARDS, updated);
+
+        // 3. Best-effort background upload if watch is connected
+        flushUsageQueue();
+    }
+
+    private function sortCardsByUsage(cards as Array<Dictionary>) as Array<Dictionary> {
+        var n = cards.size();
+        for (var i = 1; i < n; i++) {
+            var key = cards[i];
+            var keyCount = (key["use_count"] instanceof Number) ? (key["use_count"] as Number) : 0;
+            var j = i - 1;
+            while (j >= 0) {
+                var cur = cards[j];
+                var curCount = (cur["use_count"] instanceof Number) ? (cur["use_count"] as Number) : 0;
+                if (curCount < keyCount) {
+                    cards[j + 1] = cur;
+                    j -= 1;
+                } else {
+                    break;
+                }
+            }
+            cards[j + 1] = key;
+        }
+        return cards;
+    }
+
+    function flushUsageQueue() as Void {
+        if (_usageSyncInFlight) {
+            return;
+        }
+        var token = getDeviceToken();
+        if (token == null) {
+            return;
+        }
+        var queue = getUsageQueue();
+        var keys = queue.keys();
+        if (keys.size() == 0) {
+            return;
+        }
+        var events = [] as Array<Dictionary>;
+        for (var i = 0; i < keys.size(); i++) {
+            var k = keys[i];
+            var v = queue[k];
+            if (k instanceof String && v instanceof Number && (v as Number) > 0) {
+                events.add({
+                    "card_uid" => k,
+                    "delta" => v
+                });
+            }
+        }
+        if (events.size() == 0) {
+            return;
+        }
+        _usageSyncInFlight = true;
+        var url = getServerUrl() + "/api/watch/cards/usage?token=" + token;
+        var params = {
+            "events" => events
+        };
+        var options = {
+            :method => Communications.HTTP_REQUEST_METHOD_POST,
+            :headers => {
+                "Content-Type" => Communications.REQUEST_CONTENT_TYPE_JSON
+            },
+            :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
+        };
+        Communications.makeWebRequest(url, params, options, method(:onUsageFlushResponse));
+    }
+
+    function onUsageFlushResponse(responseCode as Number, data as Dictionary or String or Null) as Void {
+        _usageSyncInFlight = false;
+        if (responseCode == 200) {
+            Storage.deleteValue(KEY_USAGE_QUEUE);
+        }
+    }
+
+    function setSortMode(mode as String, callback as Method(ok as Boolean, message as String) as Void) as Void {
+        Storage.setValue(KEY_SORT_MODE, mode);
+        if (mode.equals("auto")) {
+            Storage.setValue(KEY_CARDS, sortCardsByUsage(getCachedCards()));
+        }
+        _actionCallback = callback;
+        var token = getDeviceToken();
+        if (token == null) {
+            if (_actionCallback != null) {
+                _actionCallback.invoke(true, mode);
+            }
+            return;
+        }
+        var url = getServerUrl() + "/api/watch/sort-mode?token=" + token;
+        var params = {
+            "sort_mode" => mode
+        };
+        var options = {
+            :method => Communications.HTTP_REQUEST_METHOD_PATCH,
+            :headers => {
+                "Content-Type" => Communications.REQUEST_CONTENT_TYPE_JSON
+            },
+            :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
+        };
+        Communications.makeWebRequest(url, params, options, method(:onSortModeResponse));
+    }
+
+    function onSortModeResponse(responseCode as Number, data as Dictionary or String or Null) as Void {
+        if (_actionCallback != null) {
+            _actionCallback.invoke(responseCode == 200, "Mode updated");
+        }
     }
 
     function startChooseLoyalty(callback as Method(ok as Boolean, message as String) as Void) as Void {
@@ -185,6 +336,8 @@ class ApiService {
             }
             return;
         }
+        // Flush any queued offline card usage before pulling latest server order
+        flushUsageQueue();
         var url = getServerUrl() + "/api/watch/cards?token=" + token;
         var options = {
             :method => Communications.HTTP_REQUEST_METHOD_GET,
@@ -202,9 +355,13 @@ class ApiService {
             var actions = dict["pending_actions"];
             var pro = dict["is_pro"];
             var ver = dict["version"];
+            var sortMode = dict["sort_mode"];
 
             if (paired instanceof Boolean) {
                 Storage.setValue(KEY_PAIRED, paired);
+            }
+            if (sortMode instanceof String) {
+                Storage.setValue(KEY_SORT_MODE, sortMode);
             }
             if (uid instanceof String) {
                 var prevUid = getUid();

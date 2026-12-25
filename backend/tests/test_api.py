@@ -374,10 +374,170 @@ def test_legacy_db_migration_scrubs_code_value_and_backfills_uid(tmp_path):
             assert dev[0] is not None and re.fullmatch(r"[a-zA-Z0-9]{7}", dev[0])
             assert dev[1] is not None
 
-            card = conn.execute(text("SELECT card_uid, masked_value, code_value FROM loyalty_cards WHERE id = 1")).fetchone()
+            card = conn.execute(text("SELECT card_uid, masked_value, code_value, use_count, last_used_at FROM loyalty_cards WHERE id = 1")).fetchone()
             assert card[0] is not None
             assert card[1] == "SEC***654"
             assert card[2] is None
+            assert card[3] == 0
+            assert card[4] is None
+
+            dev_mode = conn.execute(text("SELECT sort_mode FROM devices WHERE id = 1")).fetchone()
+            assert dev_mode[0] == "auto"
     finally:
         models_mod.engine = orig_engine
         legacy_engine.dispose()
+
+
+def _create_pro_device_with_cards(client: TestClient, labels: list[tuple[str, str]]):
+    r = client.post("/api/pair/start", json={"device_name": "Venu 2"})
+    uid = r.json()["uid"]
+    device_token = r.json()["device_token"]
+    web_token = client.post("/api/pair/claim", json={"code": uid}).json()["web_token"]
+    client.post("/api/billing/promo", headers={"X-Web-Token": web_token}, json={"code": "GARMINVIP"})
+    created = []
+    for label, value in labels:
+        resp = client.post(
+            "/api/web/cards",
+            headers={"X-Web-Token": web_token},
+            json={"store_id": "custom", "label": label, "code_value": value, "requested_type": "auto"},
+        )
+        assert resp.status_code == 201
+        created.append(resp.json()["card"])
+    return uid, device_token, web_token, created
+
+
+def test_auto_favorites_usage_tracking_and_browser_reorder_no_2fa():
+    client = TestClient(app)
+    _, dev_tok, web_tok, cards = _create_pro_device_with_cards(
+        client,
+        [("Alpha", "111111111111"), ("Beta", "222222222222"), ("Gamma", "333333333333")],
+    )
+    a_uid, b_uid, g_uid = [c["card_uid"] for c in cards]
+
+    # Record opens: Gamma x3, Alpha x1
+    u_resp = client.post(
+        "/api/watch/cards/usage",
+        headers={"X-Device-Token": dev_tok},
+        json={"events": [{"card_uid": g_uid, "delta": 3}, {"card_uid": a_uid, "delta": 1}]},
+    )
+    assert u_resp.status_code == 200
+    assert u_resp.json()["updated"] == 2
+    assert u_resp.json()["card_uids"] == [g_uid, a_uid, b_uid]
+
+    # Watch GET returns auto-favorites order
+    w_state = client.get("/api/watch/cards", headers={"X-Device-Token": dev_tok}).json()
+    assert w_state["sort_mode"] == "auto"
+    assert [c["card_uid"] for c in w_state["cards"]] == [g_uid, a_uid, b_uid]
+    assert w_state["cards"][0]["use_count"] == 3
+
+    # Browser drag-and-drop reorder applies immediately (200, NO 2FA PendingAction) and switches to manual
+    reord = client.post(
+        "/api/web/cards/reorder",
+        headers={"X-Web-Token": web_tok},
+        json={"card_uids": [b_uid, g_uid, a_uid], "sort_mode": "manual"},
+    )
+    assert reord.status_code == 200
+    assert reord.json()["sort_mode"] == "manual"
+    assert reord.json()["card_uids"] == [b_uid, g_uid, a_uid]
+
+    web_state = client.get("/api/web/state", headers={"X-Web-Token": web_tok}).json()
+    assert web_state["pending_actions"] == []
+    assert [c["card_uid"] for c in web_state["cards"]] == [b_uid, g_uid, a_uid]
+
+    # Further usage events increment counts but do NOT override manual order
+    client.post(
+        "/api/watch/cards/usage",
+        headers={"X-Device-Token": dev_tok},
+        json={"events": [{"card_uid": a_uid, "delta": 5}]},
+    )
+    w_manual = client.get("/api/watch/cards", headers={"X-Device-Token": dev_tok}).json()
+    assert [c["card_uid"] for c in w_manual["cards"]] == [b_uid, g_uid, a_uid]
+
+    # Switching back to auto floats Alpha (6 uses) to the top
+    sw = client.post("/api/web/sort-mode", headers={"X-Web-Token": web_tok}, json={"sort_mode": "auto"})
+    assert sw.status_code == 200
+    assert sw.json()["card_uids"] == [a_uid, g_uid, b_uid]
+
+
+def test_reorder_auth_and_device_isolation():
+    client = TestClient(app)
+    _, dev1, web1, cards1 = _create_pro_device_with_cards(client, [("Card1", "111111111111"), ("Card2", "222222222222")])
+    _, _, _, cards2 = _create_pro_device_with_cards(client, [("Other", "999999999999")])
+    c1, c2 = cards1[0]["card_uid"], cards1[1]["card_uid"]
+    foreign_uid = cards2[0]["card_uid"]
+
+    assert client.post("/api/web/cards/reorder", json={"card_uids": [c2, c1]}).status_code == 401
+    assert client.post("/api/web/cards/reorder", headers={"X-Web-Token": dev1}, json={"card_uids": [c2, c1]}).status_code == 401
+
+    resp = client.post(
+        "/api/web/cards/reorder",
+        headers={"X-Web-Token": web1},
+        json={"card_uids": [foreign_uid, c2, c1], "sort_mode": "manual"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["card_uids"] == [c2, c1]
+
+
+def test_voice_and_prefix_search_matching(monkeypatch):
+    client = TestClient(app)
+    _, dev_tok, _, cards = _create_pro_device_with_cards(
+        client,
+        [("Lidl Plus", "LIDL-SECRET-1234"), ("IKEA", "IKEA-SECRET-9999"), ("Mans Rimi", "475000000001")],
+    )
+    ikea_uid = cards[1]["card_uid"]
+    rimi_uid = cards[2]["card_uid"]
+
+    # Prefix match: "ik" -> IKEA first
+    r1 = client.post(
+        "/api/watch/voice-match",
+        headers={"X-Device-Token": dev_tok},
+        json={"query": "ik"},
+    )
+    assert r1.status_code == 200
+    assert r1.json()["top_match"]["card_uid"] == ikea_uid
+    assert r1.json()["top_match"]["match_type"] == "prefix"
+    assert "IKEA-SECRET-9999" not in str(r1.json())
+    assert "bits" not in str(r1.json())
+
+    # Russian filler + transliteration: "покажи карту икеа" -> IKEA first
+    r2 = client.post(
+        "/api/watch/voice-match",
+        headers={"X-Device-Token": dev_tok},
+        json={"query": "покажи карту икеа"},
+    )
+    assert r2.status_code == 200
+    assert r2.json()["top_match"]["card_uid"] == ikea_uid
+
+    # Word prefix match: "ri" -> Mans Rimi first
+    r3 = client.post(
+        "/api/watch/voice-match",
+        headers={"X-Device-Token": dev_tok},
+        json={"query": "ri"},
+    )
+    assert r3.status_code == 200
+    assert r3.json()["top_match"]["card_uid"] == rimi_uid
+    assert r3.json()["top_match"]["match_type"] == "word_prefix"
+
+    # Audio upload without STT configured returns 503
+    import base64
+    fake_b64 = base64.b64encode(b"RIFF0000WAVE").decode("ascii")
+    r_no_stt = client.post(
+        "/api/watch/voice-match",
+        headers={"X-Device-Token": dev_tok},
+        json={"audio_base64": fake_b64, "mime_type": "audio/wav"},
+    )
+    assert r_no_stt.status_code == 503
+
+    # Audio upload with mocked Whisper transcription matches IKEA
+    async def fake_transcribe(_bytes, _mime):
+        return "IKEA"
+
+    monkeypatch.setattr("app.main._transcribe_audio_bytes", fake_transcribe)
+    r_audio = client.post(
+        "/api/watch/voice-match",
+        headers={"X-Device-Token": dev_tok},
+        json={"audio_base64": fake_b64, "mime_type": "audio/wav"},
+    )
+    assert r_audio.status_code == 200
+    assert r_audio.json()["transcript"] == "IKEA"
+    assert r_audio.json()["top_match"]["card_uid"] == ikea_uid

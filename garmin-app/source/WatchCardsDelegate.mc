@@ -62,6 +62,10 @@ class WatchCardsDelegate extends WatchUi.BehaviorDelegate {
             _view.closeConfirmMode();
             return true;
         }
+        if (mode == WatchCardsView.MODE_CARDS && _view.hasActiveSearch()) {
+            _view.clearSearch();
+            return true;
+        }
         return false;
     }
 
@@ -82,11 +86,36 @@ class WatchCardsDelegate extends WatchUi.BehaviorDelegate {
     }
 
     function onMenu() as Boolean {
+        var sortLabel = _view.getApi().getSortMode().equals("auto")
+            ? "Sort: Auto-Fav"
+            : "Sort: Manual";
         var menu = new WatchUi.Menu2({:title => "WatchCards"});
+        if (WatchUi has :TextPicker) {
+            menu.addItem(new WatchUi.MenuItem("Search Card", "Filter by letters", :search, null));
+        }
+        menu.addItem(new WatchUi.MenuItem(sortLabel, "Toggle favorite order", :sort, null));
         menu.addItem(new WatchUi.MenuItem("Choose Loyalty", "Show QR to add cards", :choose, null));
         menu.addItem(new WatchUi.MenuItem("Sync Cards", "Refresh from Railway", :sync, null));
         menu.addItem(new WatchUi.MenuItem("Reset Watch", "New device token", :reset, null));
         WatchUi.pushView(menu, new WatchCardsMenuDelegate(_view), WatchUi.SLIDE_UP);
+        return true;
+    }
+}
+
+class WatchCardsSearchDelegate extends WatchUi.TextPickerDelegate {
+    private var _view as WatchCardsView;
+
+    function initialize(view as WatchCardsView) {
+        TextPickerDelegate.initialize();
+        _view = view;
+    }
+
+    function onTextEntered(text as String, changed as Boolean) as Boolean {
+        _view.applySearchQuery(text);
+        return true;
+    }
+
+    function onCancel() as Boolean {
         return true;
     }
 }
@@ -102,7 +131,15 @@ class WatchCardsMenuDelegate extends WatchUi.Menu2InputDelegate {
     function onSelect(item as WatchUi.MenuItem) as Void {
         var id = item.getId();
         WatchUi.popView(WatchUi.SLIDE_DOWN);
-        if (id == :choose) {
+        if (id == :search && WatchUi has :TextPicker) {
+            WatchUi.pushView(
+                new WatchUi.TextPicker(_view.getSearchQuery()),
+                new WatchCardsSearchDelegate(_view),
+                WatchUi.SLIDE_UP
+            );
+        } else if (id == :sort) {
+            _view.toggleSortMode();
+        } else if (id == :choose) {
             _view.openChooseLoyalty();
         } else if (id == :sync) {
             _view.refreshFromServer();

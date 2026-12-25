@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import secrets
@@ -8,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
+import httpx
 import stripe
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,6 +22,7 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .encoder import STORE_PRESETS, encode_loyalty_code
 from .models import Device, LoyaltyCard, PendingAction, get_db, init_db, utcnow
+from .search import rank_card_matches, sort_cards_for_device
 from .security import (
     InMemoryRateLimiter,
     extract_uid_from_input,
@@ -115,6 +118,17 @@ def _expire_stale_actions(db: Session, device: Device) -> None:
         db.commit()
 
 
+_DEFAULT_CARD_COLORS = [
+    "#0058A3",  # blue
+    "#10B981",  # emerald
+    "#F59E0B",  # amber
+    "#EF4444",  # red
+    "#8B5CF6",  # violet
+    "#06B6D4",  # cyan
+    "#EC4899",  # pink
+]
+
+
 def _card_to_watch_dict(card: LoyaltyCard) -> dict:
     # Watch receives only pre-encoded bit matrix (never plaintext card number)
     return {
@@ -126,6 +140,9 @@ def _card_to_watch_dict(card: LoyaltyCard) -> dict:
         "color": card.color_hex,
         "size": card.matrix_size,
         "bits": card.encoded_bits or "",
+        "sort_order": card.sort_order or 0,
+        "use_count": card.use_count or 0,
+        "last_used_at": card.last_used_at.isoformat() if card.last_used_at else None,
     }
 
 
@@ -139,7 +156,9 @@ def _card_to_web_dict(card: LoyaltyCard) -> dict:
         "format": card.resolved_format,
         "symbology": card.symbology,
         "color_hex": card.color_hex,
-        "sort_order": card.sort_order,
+        "sort_order": card.sort_order or 0,
+        "use_count": card.use_count or 0,
+        "last_used_at": card.last_used_at.isoformat() if card.last_used_at else None,
         "created_at": card.created_at.isoformat() if card.created_at else None,
     }
 
@@ -431,6 +450,31 @@ class WatchAckRequest(BaseModel):
     card_uids: list[str] = Field(default_factory=list, max_length=100)
 
 
+class UsageEventItem(BaseModel):
+    card_uid: str = Field(min_length=4, max_length=32)
+    delta: int = Field(default=1, ge=1, le=500)
+    last_used_at: Optional[datetime] = None
+
+
+class WatchUsageRequest(BaseModel):
+    events: list[UsageEventItem] = Field(default_factory=list, max_length=100)
+
+
+class ReorderCardsRequest(BaseModel):
+    card_uids: list[str] = Field(min_length=1, max_length=200)
+    sort_mode: Optional[str] = Field(default="manual", pattern="^(auto|manual)$")
+
+
+class SortModeRequest(BaseModel):
+    sort_mode: str = Field(pattern="^(auto|manual)$")
+
+
+class VoiceMatchRequest(BaseModel):
+    query: Optional[str] = Field(default=None, max_length=200)
+    audio_base64: Optional[str] = Field(default=None, max_length=2_000_000)
+    mime_type: str = Field(default="audio/wav", max_length=64)
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "app": settings.app_name}
@@ -506,13 +550,68 @@ def pair_claim(payload: PairClaimRequest, db: Session = Depends(get_db)):
     }
 
 
+def _apply_reorder(db: Session, device: Device, card_uids: list[str], sort_mode: Optional[str]) -> list[str]:
+    by_uid = {c.card_uid: c for c in device.cards}
+    ordered: list[LoyaltyCard] = []
+    seen: set[str] = set()
+    for uid in card_uids:
+        if uid in by_uid and uid not in seen:
+            ordered.append(by_uid[uid])
+            seen.add(uid)
+    for card in sort_cards_for_device(list(device.cards), device.sort_mode or "auto"):
+        if card.card_uid not in seen:
+            ordered.append(card)
+            seen.add(card.card_uid)
+
+    for idx, card in enumerate(ordered):
+        card.sort_order = idx
+    if sort_mode in ("auto", "manual"):
+        device.sort_mode = sort_mode
+    device.sync_version += 1
+    db.commit()
+    return [c.card_uid for c in ordered]
+
+
+async def _transcribe_audio_bytes(audio_bytes: bytes, mime_type: str) -> str:
+    provider = (settings.stt_provider or "disabled").strip().lower()
+    if provider == "disabled" or not settings.stt_api_key.strip():
+        raise HTTPException(
+            status_code=503,
+            detail="Серверное распознавание голоса (STT) не настроено. Используйте текстовый поиск или Web Speech.",
+        )
+
+    ext = "ogg" if "ogg" in mime_type or "opus" in mime_type else "wav"
+    filename = f"voice.{ext}"
+    headers = {"Authorization": f"Bearer {settings.stt_api_key.strip()}"}
+    files = {"file": (filename, audio_bytes, mime_type or f"audio/{ext}")}
+    data = {"model": settings.stt_model or "whisper-1"}
+
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.post(settings.stt_api_url, headers=headers, files=files, data=data)
+    except httpx.HTTPError as exc:
+        logger.warning("stt_request_error err=%s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="Ошибка соединения со службой распознавания речи") from exc
+
+    if resp.status_code >= 400:
+        logger.warning("stt_provider_status status=%s", resp.status_code)
+        raise HTTPException(status_code=502, detail="Служба распознавания речи вернула ошибку")
+
+    payload = resp.json()
+    text_out = str(payload.get("text") or "").strip()
+    if not text_out:
+        raise HTTPException(status_code=422, detail="Не удалось распознать речь")
+    return text_out
+
+
 @app.get("/api/watch/cards")
 def watch_get_cards(device: Device = Depends(_get_watch_device), db: Session = Depends(get_db)):
     device.last_seen_at = utcnow()
     _expire_stale_actions(db, device)
     db.commit()
 
-    cards = [c for c in device.cards if c.encoded_bits is not None]
+    sort_mode = device.sort_mode or "auto"
+    cards = [c for c in sort_cards_for_device(list(device.cards), sort_mode) if c.encoded_bits is not None]
     if not device.is_pro:
         cards = cards[: settings.free_card_limit]
 
@@ -524,9 +623,114 @@ def watch_get_cards(device: Device = Depends(_get_watch_device), db: Session = D
         "device_name": device.device_name,
         "is_pro": device.is_pro,
         "free_limit": settings.free_card_limit,
+        "sort_mode": sort_mode,
         "version": device.sync_version,
         "cards": [_card_to_watch_dict(c) for c in cards],
         "pending_actions": [_action_to_watch_dict(a) for a in pending],
+    }
+
+
+@app.post("/api/watch/cards/usage")
+def watch_record_usage(
+    payload: WatchUsageRequest,
+    device: Device = Depends(_get_watch_device),
+    db: Session = Depends(get_db),
+):
+    now = utcnow()
+    by_uid = {c.card_uid: c for c in device.cards}
+    updated = 0
+    for ev in payload.events:
+        card = by_uid.get(ev.card_uid)
+        if not card:
+            continue
+        card.use_count = (card.use_count or 0) + ev.delta
+        ev_dt = _normalize_dt(ev.last_used_at) or now
+        cur_dt = _normalize_dt(card.last_used_at)
+        if cur_dt is None or ev_dt > cur_dt:
+            card.last_used_at = ev_dt
+        updated += 1
+
+    if updated > 0:
+        device.sync_version += 1
+        device.last_seen_at = now
+        db.commit()
+
+    ordered = sort_cards_for_device(list(device.cards), device.sort_mode or "auto")
+    return {
+        "updated": updated,
+        "sort_mode": device.sort_mode or "auto",
+        "version": device.sync_version,
+        "card_uids": [c.card_uid for c in ordered],
+    }
+
+
+@app.post("/api/watch/cards/reorder")
+def watch_reorder_cards(
+    payload: ReorderCardsRequest,
+    device: Device = Depends(_get_watch_device),
+    db: Session = Depends(get_db),
+):
+    ordered_uids = _apply_reorder(db, device, payload.card_uids, payload.sort_mode)
+    return {
+        "sort_mode": device.sort_mode or "auto",
+        "version": device.sync_version,
+        "card_uids": ordered_uids,
+    }
+
+
+@app.patch("/api/watch/sort-mode")
+def watch_set_sort_mode(
+    payload: SortModeRequest,
+    device: Device = Depends(_get_watch_device),
+    db: Session = Depends(get_db),
+):
+    device.sort_mode = payload.sort_mode
+    device.sync_version += 1
+    db.commit()
+    ordered = sort_cards_for_device(list(device.cards), device.sort_mode)
+    return {
+        "sort_mode": device.sort_mode,
+        "version": device.sync_version,
+        "card_uids": [c.card_uid for c in ordered],
+    }
+
+
+@app.post("/api/watch/voice-match")
+async def watch_voice_match(
+    payload: VoiceMatchRequest,
+    device: Device = Depends(_get_watch_device),
+):
+    query = (payload.query or "").strip()
+    transcript = query
+
+    if not query and payload.audio_base64:
+        try:
+            audio_bytes = base64.b64decode(payload.audio_base64, validate=True)
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail="Некорректные аудиоданные base64") from exc
+        if len(audio_bytes) > settings.voice_max_audio_bytes:
+            raise HTTPException(status_code=413, detail="Аудиофайл превышает допустимый размер")
+        transcript = await _transcribe_audio_bytes(audio_bytes, payload.mime_type)
+    elif not query:
+        raise HTTPException(status_code=422, detail="Укажите текст запроса (query) или аудио")
+
+    ranked = rank_card_matches(transcript, list(device.cards))
+    matches = [
+        {
+            "card_uid": card.card_uid,
+            "label": card.label,
+            "symbology": card.symbology,
+            "color": card.color_hex,
+            "score": score,
+            "match_type": match_type,
+        }
+        for card, score, match_type in ranked
+    ]
+    return {
+        "query": transcript,
+        "transcript": transcript,
+        "top_match": matches[0] if matches else None,
+        "matches": matches,
     }
 
 
@@ -591,6 +795,8 @@ def web_state(request: Request, device: Device = Depends(_get_web_device), db: S
     _expire_stale_actions(db, device)
     base_url = _resolve_base_url(request)
     pending = [a for a in device.pending_actions if a.status == "pending"]
+    sort_mode = device.sort_mode or "auto"
+    sorted_cards = sort_cards_for_device(list(device.cards), sort_mode)
     return {
         "device": {
             "uid": device.uid,
@@ -599,18 +805,54 @@ def web_state(request: Request, device: Device = Depends(_get_web_device), db: S
             "is_pro": device.is_pro,
             "free_limit": settings.free_card_limit,
             "card_count": len(device.cards),
+            "sort_mode": sort_mode,
             "sync_version": device.sync_version,
             "last_seen_at": device.last_seen_at.isoformat() if device.last_seen_at else None,
         },
-        "cards": [_card_to_web_dict(c) for c in device.cards],
+        "cards": [_card_to_web_dict(c) for c in sorted_cards],
         "pending_actions": [_action_to_web_dict(a) for a in pending],
         "presets": STORE_PRESETS,
+        "voice": {
+            "stt_enabled": (settings.stt_provider or "disabled").lower() != "disabled" and bool(settings.stt_api_key.strip()),
+        },
         "billing": {
             "stripe_enabled": bool(settings.stripe_secret_key and settings.stripe_price_id),
             "demo_unlock_enabled": settings.allow_demo_unlock,
             "promo_enabled": bool(settings.promo_codes.strip()) or settings.allow_demo_unlock,
             "pro_price_label": settings.pro_price_label,
         },
+    }
+
+
+@app.post("/api/web/cards/reorder")
+def web_reorder_cards(
+    payload: ReorderCardsRequest,
+    device: Device = Depends(_get_web_device),
+    db: Session = Depends(get_db),
+):
+    # Direct drag-and-drop reorder from paired browser session (no 2FA confirmation required)
+    ordered_uids = _apply_reorder(db, device, payload.card_uids, payload.sort_mode)
+    return {
+        "sort_mode": device.sort_mode or "auto",
+        "version": device.sync_version,
+        "card_uids": ordered_uids,
+    }
+
+
+@app.post("/api/web/sort-mode")
+def web_set_sort_mode(
+    payload: SortModeRequest,
+    device: Device = Depends(_get_web_device),
+    db: Session = Depends(get_db),
+):
+    device.sort_mode = payload.sort_mode
+    device.sync_version += 1
+    db.commit()
+    ordered = sort_cards_for_device(list(device.cards), device.sort_mode)
+    return {
+        "sort_mode": device.sort_mode,
+        "version": device.sync_version,
+        "card_uids": [c.card_uid for c in ordered],
     }
 
 
@@ -661,7 +903,10 @@ def create_card(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    default_color = STORE_PRESETS[store_id]["color"]
+    if store_id == "custom" and not payload.color_hex:
+        default_color = _DEFAULT_CARD_COLORS[len(device.cards) % len(_DEFAULT_CARD_COLORS)]
+    else:
+        default_color = STORE_PRESETS[store_id]["color"]
     color_hex = sanitize_color(payload.color_hex, default_color)
     next_order = max((c.sort_order for c in device.cards), default=-1) + 1
     masked = mask_card_value(encoded.normalized_value)

@@ -24,6 +24,13 @@ class Settings(BaseSettings):
     # Optional comma-separated allowed CORS origins (defaults to public_base_url)
     cors_allow_origins: str = ""
 
+    # Voice search / Speech-to-Text (optional; text/Web Speech MVP works without keys)
+    stt_provider: str = "disabled"  # disabled | openai | whisper_http
+    stt_api_url: str = "https://api.openai.com/v1/audio/transcriptions"
+    stt_api_key: str = ""
+    stt_model: str = "whisper-1"
+    voice_max_audio_bytes: int = 1_048_576  # 1 MiB
+
     # Monetization (Stripe)
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""

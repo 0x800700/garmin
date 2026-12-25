@@ -64,6 +64,7 @@ class Device(Base):
     is_pro: Mapped[bool] = mapped_column(Boolean, default=False)
     pro_source: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     stripe_session_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    sort_mode: Mapped[str] = mapped_column(String(16), default="auto")  # "auto" | "manual"
 
     sync_version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -99,6 +100,8 @@ class LoyaltyCard(Base):
     symbology: Mapped[str] = mapped_column(String(16))  # "qr" | "ean13" | "code128" | "code39"
     color_hex: Mapped[str] = mapped_column(String(12), default="#0050AA")
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    use_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     matrix_size: Mapped[int] = mapped_column(Integer, default=0)
     encoded_bits: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -146,6 +149,9 @@ def run_migrations() -> None:
                 conn.execute(text("ALTER TABLE devices ADD COLUMN uid VARCHAR(16)"))
             if "last_claimed_at" not in dev_cols:
                 conn.execute(text("ALTER TABLE devices ADD COLUMN last_claimed_at TIMESTAMP"))
+            if "sort_mode" not in dev_cols:
+                conn.execute(text("ALTER TABLE devices ADD COLUMN sort_mode VARCHAR(16) DEFAULT 'auto'"))
+                conn.execute(text("UPDATE devices SET sort_mode = 'auto' WHERE sort_mode IS NULL OR sort_mode = ''"))
 
             # Backfill missing UIDs with cryptographically strong 7-char values
             existing_uids = {
@@ -179,6 +185,11 @@ def run_migrations() -> None:
                 conn.execute(text("ALTER TABLE loyalty_cards ADD COLUMN masked_value VARCHAR(64) DEFAULT '***'"))
             if "delivered_at" not in card_cols:
                 conn.execute(text("ALTER TABLE loyalty_cards ADD COLUMN delivered_at TIMESTAMP"))
+            if "use_count" not in card_cols:
+                conn.execute(text("ALTER TABLE loyalty_cards ADD COLUMN use_count INTEGER DEFAULT 0"))
+                conn.execute(text("UPDATE loyalty_cards SET use_count = 0 WHERE use_count IS NULL"))
+            if "last_used_at" not in card_cols:
+                conn.execute(text("ALTER TABLE loyalty_cards ADD COLUMN last_used_at TIMESTAMP"))
 
             # Backfill card_uid + masked_value and scrub plaintext code_value
             existing_cids = {
@@ -235,6 +246,8 @@ def run_migrations() -> None:
                             symbology VARCHAR(16) NOT NULL,
                             color_hex VARCHAR(12) NOT NULL DEFAULT '#0050AA',
                             sort_order INTEGER NOT NULL DEFAULT 0,
+                            use_count INTEGER NOT NULL DEFAULT 0,
+                            last_used_at TIMESTAMP,
                             matrix_size INTEGER NOT NULL DEFAULT 0,
                             encoded_bits TEXT,
                             delivered_at TIMESTAMP,
@@ -245,12 +258,12 @@ def run_migrations() -> None:
                         INSERT INTO loyalty_cards_new (
                             id, card_uid, device_id, store_id, label, masked_value, code_value,
                             requested_type, resolved_format, symbology, color_hex, sort_order,
-                            matrix_size, encoded_bits, delivered_at, created_at
+                            use_count, last_used_at, matrix_size, encoded_bits, delivered_at, created_at
                         )
                         SELECT
                             id, card_uid, device_id, store_id, label, masked_value, NULL,
                             requested_type, resolved_format, symbology, color_hex, sort_order,
-                            matrix_size, encoded_bits, delivered_at, created_at
+                            COALESCE(use_count, 0), last_used_at, matrix_size, encoded_bits, delivered_at, created_at
                         FROM loyalty_cards
                     """))
                     conn.execute(text("DROP TABLE loyalty_cards"))
